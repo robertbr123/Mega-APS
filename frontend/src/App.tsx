@@ -1,0 +1,85 @@
+import { Routes, Route, Navigate, useLocation } from "react-router-dom";
+import Layout from "./components/Layout";
+import Dashboard from "./pages/Dashboard";
+import ComponentePage from "./pages/ComponentePage";
+import IndicadorDetalhe from "./pages/IndicadorDetalhe";
+import BPA from "./pages/BPA";
+import Cadastro from "./pages/Cadastro";
+import PacienteBusca from "./pages/PacienteBusca";
+import PacienteFicha from "./pages/PacienteFicha";
+import PSE from "./pages/PSE";
+import Territorio from "./pages/Territorio";
+import MapaVisitas from "./pages/MapaVisitas";
+import Recalls from "./pages/Recalls";
+import Configuracoes from "./pages/Configuracoes";
+import Medicamentos from "./pages/Medicamentos";
+import Nutricao from "./pages/Nutricao";
+import EncaminhamentosPage from "./pages/Encaminhamentos";
+import Idoso from "./pages/Idoso";
+import Financeiro from "./pages/Financeiro";
+import BolsaFamilia from "./pages/BolsaFamilia";
+import AtencaoDomiciliar from "./pages/AtencaoDomiciliar";
+import Vulnerabilidade from "./pages/Vulnerabilidade";
+import Usuarios from "./pages/Usuarios";
+import Perfis from "./pages/Perfis";
+import BemVindo from "./pages/BemVindo";
+import Login from "./pages/Login";
+import { PeriodoProvider } from "./contexts/PeriodoContext";
+import { AuthProvider, useAuth } from "./contexts/AuthContext";
+import { ToastProvider } from "./contexts/ToastContext";
+
+function RequireAuth({ children }: { children: JSX.Element }) {
+  const { user } = useAuth();
+  const loc = useLocation();
+  if (!user) return <Navigate to="/login" state={{ from: loc }} replace />;
+  return children;
+}
+
+function RequireRole({ roles, children }: { roles: string[]; children: JSX.Element }) {
+  const { user } = useAuth();
+  if (!user) return <Navigate to="/login" replace />;
+  if (!roles.includes(user.role)) return <Navigate to="/" replace />;
+  return children;
+}
+
+export default function App() {
+  return (
+    <ToastProvider>
+     <AuthProvider>
+      <PeriodoProvider>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route path="/" element={<RequireAuth><Layout /></RequireAuth>}>
+            <Route index element={<Dashboard />} />
+            <Route path="isf" element={<Navigate to="/comp/ISF" replace />} />
+            <Route path="isf/:codigo" element={<IndicadorDetalhe />} />
+            <Route path="comp/:componente" element={<ComponentePage />} />
+            <Route path="indicador/:codigo" element={<IndicadorDetalhe />} />
+            <Route path="pse" element={<PSE />} />
+            <Route path="territorio" element={<Territorio />} />
+            <Route path="mapa" element={<MapaVisitas />} />
+            <Route path="recalls" element={<Recalls />} />
+            <Route path="medicamentos" element={<Medicamentos />} />
+            <Route path="nutricao" element={<Nutricao />} />
+            <Route path="encaminhamentos" element={<EncaminhamentosPage />} />
+            <Route path="idoso" element={<Idoso />} />
+            <Route path="financeiro" element={<Financeiro />} />
+            <Route path="bolsa-familia" element={<BolsaFamilia />} />
+            <Route path="atencao-domiciliar" element={<AtencaoDomiciliar />} />
+            <Route path="vulnerabilidade" element={<Vulnerabilidade />} />
+            <Route path="configuracoes" element={<RequireRole roles={["admin"]}><Configuracoes /></RequireRole>} />
+            <Route path="bpa" element={<BPA />} />
+            <Route path="cadastro" element={<Cadastro />} />
+            <Route path="pacientes" element={<PacienteBusca />} />
+            <Route path="pacientes/:id" element={<PacienteFicha />} />
+            <Route path="usuarios" element={<RequireRole roles={["admin"]}><Usuarios /></RequireRole>} />
+            <Route path="usuarios/perfis" element={<RequireRole roles={["admin"]}><Perfis /></RequireRole>} />
+            <Route path="bem-vindo" element={<BemVindo />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </PeriodoProvider>
+     </AuthProvider>
+    </ToastProvider>
+  );
+}

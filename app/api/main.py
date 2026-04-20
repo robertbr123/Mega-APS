@@ -1,0 +1,913 @@
+"""API FastAPI — Mega APS."""
+from __future__ import annotations
+
+from fastapi import FastAPI, HTTPException, Depends
+from fastapi.responses import HTMLResponse
+from fastapi.middleware.cors import CORSMiddleware
+
+from datetime import date
+
+from app.config import settings
+from app.db.connection import ping
+from app.indicadores.registry import INDICADORES, COMPONENTES
+from app.relatorios import bpa, cadastro, paciente, pse, territorio, alertas, meta, inconsistencias, recalls, pdfgen
+from app.relatorios import medicamentos, sisvan, encaminhamentos, idoso, financeiro
+from app.relatorios import bolsa_familia, atencao_domiciliar, vulnerabilidade
+from app.admin import mvs
+from fastapi.responses import Response
+from app.api.routes_auth import router as auth_router
+from app.auth.deps import require_read, require_admin, current_user
+from app.auth import users_db
+from app.auth.scope import user_scope, filtrar_linhas, paginar
+from app import config_store
+
+config_store.init()
+
+users_db.init_db()
+
+app = FastAPI(
+    title="Mega APS",
+    description="Mega APS — Plataforma integrada de gestão da Atenção Primária à Saúde",
+    version="0.1.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(auth_router)
+
+
+@app.get("/pacientes/buscar", dependencies=[Depends(require_read)])
+def pac_buscar(q: str, limite: int = 30) -> dict:
+    dados = paciente.buscar(q, limite)
+    return {"total": len(dados), "linhas": dados}
+
+
+@app.get("/pacientes/{pec_id}", dependencies=[Depends(require_read)])
+def pac_perfil(pec_id: int) -> dict:
+    p = paciente.perfil(pec_id)
+    if not p:
+        raise HTTPException(status_code=404, detail="Paciente não encontrado")
+    return p
+
+
+@app.get("/municipio")
+def municipio() -> dict:
+    return {
+        "ibge": settings.municipio_ibge,
+        "nome": settings.municipio_nome,
+        "populacao": settings.populacao,
+    }
+
+
+@app.get("/componentes")
+def componentes() -> dict:
+    return COMPONENTES
+
+
+# ============ Configurações ============
+@app.get("/config", dependencies=[Depends(require_read)])
+def cfg_all() -> dict:
+    # Mesclar defaults dos indicadores com overrides
+    metas_default = {c.codigo: c.meta for c in INDICADORES.values()}
+    overrides = config_store.all_()
+    metas = {k: overrides.get(f"meta.{k}", v) for k, v in metas_default.items()}
+    return {
+        "municipio": {
+            "nome":     overrides.get("municipio.nome",     settings.municipio_nome),
+            "ibge":     overrides.get("municipio.ibge",     settings.municipio_ibge),
+            "populacao":overrides.get("municipio.populacao",settings.populacao),
+        },
+        "metas": metas,
+        "outros": {k: v for k, v in overrides.items() if not k.startswith("meta.") and not k.startswith("municipio.")},
+    }
+
+
+@app.put("/config", dependencies=[Depends(require_admin)])
+def cfg_save(body: dict) -> dict:
+    # Município
+    mun = body.get("municipio") or {}
+    for k in ("nome", "ibge", "populacao"):
+        if k in mun and mun[k] is not None:
+            config_store.set_(f"municipio.{k}", mun[k])
+    # Metas
+    for cod, m in (body.get("metas") or {}).items():
+        if cod in INDICADORES:
+            config_store.override_indicator_meta(cod, float(m))
+            # Aplica ao runtime: sobrescreve atributo da classe
+            INDICADORES[cod].meta = float(m)
+    # Outros
+    for k, v in (body.get("outros") or {}).items():
+        config_store.set_(k, v)
+    # Limpa cache de detalhe (pois metas mudaram)
+    _CACHE.clear()
+    return {"ok": True}
+
+
+# ============ Medicamentos ============
+@app.get("/medicamentos/resumo", dependencies=[Depends(require_read)])
+def med_resumo(ini: date, fim: date) -> dict:
+    return medicamentos.resumo(str(ini), str(fim))
+
+
+@app.get("/medicamentos/top", dependencies=[Depends(require_read)])
+def med_top(ini: date, fim: date, limite: int = 30) -> dict:
+    d = medicamentos.top_medicamentos(str(ini), str(fim), limite)
+    return {"total": len(d), "linhas": d}
+
+
+@app.get("/medicamentos/polifarmacia", dependencies=[Depends(require_read)])
+def med_polif(ini: date, fim: date, min_meds: int = 5, limite: int = 500) -> dict:
+    d = medicamentos.polifarmacia(str(ini), str(fim), min_meds, limite)
+    return {"total": len(d), "min_meds": min_meds, "linhas": d}
+
+
+@app.get("/medicamentos/prescritor", dependencies=[Depends(require_read)])
+def med_presc(ini: date, fim: date) -> dict:
+    d = medicamentos.prescritor(str(ini), str(fim))
+    return {"total": len(d), "linhas": d}
+
+
+# ============ SISVAN / Nutrição ============
+@app.get("/sisvan/perfil", dependencies=[Depends(require_read)])
+def nut_perfil(ini: date, fim: date) -> dict:
+    return sisvan.perfil_nutricional(str(ini), str(fim))
+
+
+@app.get("/sisvan/obesidade", dependencies=[Depends(require_read)])
+def nut_obesidade(ini: date, fim: date) -> dict:
+    d = sisvan.obesidade_detalhe(str(ini), str(fim))
+    return {"total": len(d), "linhas": d}
+
+
+@app.get("/sisvan/consumo", dependencies=[Depends(require_read)])
+def nut_consumo(ini: date, fim: date) -> dict:
+    return sisvan.consumo_alimentar_resumo(str(ini), str(fim))
+
+
+# ============ Encaminhamentos ============
+@app.get("/encaminhamentos/resumo", dependencies=[Depends(require_read)])
+def enc_resumo(ini: date, fim: date) -> dict:
+    return encaminhamentos.resumo(str(ini), str(fim))
+
+
+@app.get("/encaminhamentos/por-especialidade", dependencies=[Depends(require_read)])
+def enc_esp(ini: date, fim: date) -> dict:
+    d = encaminhamentos.por_especialidade(str(ini), str(fim))
+    return {"total": len(d), "linhas": d}
+
+
+@app.get("/encaminhamentos/lista", dependencies=[Depends(require_read)])
+def enc_lista(ini: date, fim: date, especialidade: str | None = None, limite: int = 500) -> dict:
+    d = encaminhamentos.lista_encaminhamentos(str(ini), str(fim), especialidade, limite)
+    return {"total": len(d), "linhas": d}
+
+
+# ============ Idoso ============
+@app.get("/idoso/resumo", dependencies=[Depends(require_read)])
+def ido_resumo() -> dict:
+    return idoso.resumo()
+
+
+@app.get("/idoso/fragilidade", dependencies=[Depends(require_read)])
+def ido_frag(limite: int = 500) -> dict:
+    d = idoso.idosos_fragilidade(limite)
+    return {"total": len(d), "linhas": d}
+
+
+# ============ Financeiro (simulador Previne Brasil) ============
+@app.get("/financeiro/simular/{ano}/{quadrimestre}", dependencies=[Depends(require_read)])
+def fin_simular(ano: int, quadrimestre: int, equipes: int = 14) -> dict:
+    # Calcula todos os indicadores do Componente Qualidade do período
+    ind_qual = []
+    for comp in ("QUALIDADE", "SAUDE_BUCAL", "EMULTI", "VINCULO"):
+        info = COMPONENTES.get(comp)
+        if not info: continue
+        for cod in info["codigos"]:
+            try:
+                # Sem escopo no simulador (valor do município)
+                ind_qual.append(_indicador_com_escopo(cod, ano, quadrimestre, {"role": "admin"}))
+            except Exception:
+                pass
+    return financeiro.simular(ind_qual, equipes, settings.populacao)
+
+
+# ============ Bolsa Família ============
+@app.get("/bf/resumo", dependencies=[Depends(require_read)])
+def bf_resumo() -> dict:
+    return bolsa_familia.resumo()
+
+
+@app.get("/bf/condicionalidades", dependencies=[Depends(require_read)])
+def bf_cond() -> dict:
+    return bolsa_familia.resumo_condicionalidades()
+
+
+@app.get("/bf/gestantes", dependencies=[Depends(require_read)])
+def bf_gest(page: int = 1, page_size: int = 50, filtro: str = "todos") -> dict:
+    d = bolsa_familia.gestantes_bf_condicionalidade()
+    if filtro == "pendentes":
+        d = [x for x in d if not x.get("condicionalidade_ok")]
+    elif filtro == "atingiu":
+        d = [x for x in d if x.get("condicionalidade_ok")]
+    return paginar(d, page=page, page_size=page_size)
+
+
+@app.get("/bf/criancas", dependencies=[Depends(require_read)])
+def bf_cri(page: int = 1, page_size: int = 50, filtro: str = "todos") -> dict:
+    d = bolsa_familia.criancas_bf_condicionalidade()
+    if filtro == "pendentes":
+        d = [x for x in d if not x.get("condicionalidade_ok")]
+    elif filtro == "atingiu":
+        d = [x for x in d if x.get("condicionalidade_ok")]
+    return paginar(d, page=page, page_size=page_size)
+
+
+@app.get("/bf/risco", dependencies=[Depends(require_read)])
+def bf_risco(page: int = 1, page_size: int = 50) -> dict:
+    d = bolsa_familia.familias_risco(10_000)
+    return paginar(d, page=page, page_size=page_size)
+
+
+# ============ Atenção Domiciliar ============
+@app.get("/ad/resumo", dependencies=[Depends(require_read)])
+def ad_resumo() -> dict:
+    return atencao_domiciliar.resumo()
+
+
+@app.get("/ad/pacientes", dependencies=[Depends(require_read)])
+def ad_pac(limite: int = 500) -> dict:
+    d = atencao_domiciliar.pacientes(limite)
+    return {"total": len(d), "linhas": d}
+
+
+# ============ Vulnerabilidade Territorial ============
+@app.get("/vulnerabilidade/social", dependencies=[Depends(require_read)])
+def vu_social() -> dict:
+    return vulnerabilidade.resumo_social()
+
+
+@app.get("/vulnerabilidade/microareas", dependencies=[Depends(require_read)])
+def vu_ma(page: int = 1, page_size: int = 50, q: str = "") -> dict:
+    d = vulnerabilidade.vulnerabilidade_por_microarea()
+    if q.strip():
+        ql = q.lower().strip()
+        d = [x for x in d if
+             (x.get("no_unidade_saude") or "").lower().find(ql) >= 0
+             or (x.get("no_equipe") or "").lower().find(ql) >= 0
+             or str(x.get("microarea") or "") == q.strip()]
+    return paginar(d, page=page, page_size=page_size)
+
+
+# ============ Views Materializadas (admin) ============
+@app.get("/admin/mvs/status", dependencies=[Depends(require_admin)])
+def mvs_status() -> dict:
+    return mvs.status()
+
+
+@app.post("/admin/mvs/criar", dependencies=[Depends(require_admin)])
+def mvs_criar() -> dict:
+    try:
+        return mvs.criar()
+    except Exception as e:
+        raise HTTPException(500, f"Falha ao criar MVs: {e}")
+
+
+@app.post("/admin/mvs/refresh", dependencies=[Depends(require_admin)])
+def mvs_refresh() -> dict:
+    return mvs.refresh()
+
+
+# Aplicar metas salvas na inicialização
+for _cod, _cls in INDICADORES.items():
+    _override = config_store.get(f"meta.{_cod}")
+    if _override is not None:
+        _cls.meta = float(_override)
+
+
+@app.get("/meta/ubs-equipes", dependencies=[Depends(require_read)])
+def meta_ubs_equipes() -> dict:
+    d = meta.ubs_com_equipes()
+    return {"total": len(d), "unidades": d}
+
+
+@app.get("/indicadores/{componente}/{ano}/{quadrimestre}")
+def listar_por_componente(
+    componente: str, ano: int, quadrimestre: int,
+    user: dict = Depends(current_user),
+) -> dict:
+    comp = componente.upper()
+    info = COMPONENTES.get(comp)
+    if not info:
+        raise HTTPException(status_code=404, detail=f"Componente {componente} não existe")
+    resultados = []
+    for codigo in info["codigos"]:
+        try:
+            r = _indicador_com_escopo(codigo, ano, quadrimestre, user)
+            r["nota"] = _nota_previne(r.get("valor", 0), r.get("meta", 0), r.get("invertido", False))
+            resultados.append(r)
+        except Exception as e:
+            resultados.append({"codigo": codigo, "erro": str(e)})
+    notas = [r["nota"] for r in resultados if "nota" in r]
+    final = round(sum(notas) / len(notas), 2) if notas else 0.0
+    return {"componente": comp, "nome": info["nome"],
+            "ano": ano, "quadrimestre": quadrimestre,
+            "indicadores": resultados,
+            "isf_final": final, "qt_indicadores": len(notas),
+            "escopo": user_scope(user)}
+
+
+@app.get("/indicadores/codigo/{codigo}/{ano}/{quadrimestre}")
+def obter_por_codigo(
+    codigo: str, ano: int, quadrimestre: int,
+    user: dict = Depends(current_user),
+) -> dict:
+    return _indicador_com_escopo(codigo, ano, quadrimestre, user)
+
+
+from functools import lru_cache
+from time import time
+
+# Cache simples (TTL 5 min) para evitar recomputar o detalhe inteiro a cada página/filtro.
+_CACHE: dict[str, tuple[float, list]] = {}
+_CACHE_TTL = 300.0
+
+
+def _detalhe_cached(codigo: str, ano: int, q: int) -> list[dict]:
+    key = f"{codigo}:{ano}:{q}"
+    now = time()
+    hit = _CACHE.get(key)
+    if hit and now - hit[0] < _CACHE_TTL:
+        return hit[1]
+    cls = INDICADORES.get(codigo.upper())
+    if not cls or not hasattr(cls, "detalhar"):
+        return []
+    linhas = cls(ano, q).detalhar() or []
+    _CACHE[key] = (now, linhas)
+    return linhas
+
+
+def _indicador_com_escopo(codigo: str, ano: int, q: int, user: dict) -> dict:
+    """Calcula o indicador aplicando o escopo do usuário.
+
+    Se o user não tem escopo → calcula normal (rápido).
+    Se tem → deriva num/den do detalhe filtrado.
+    """
+    cls = INDICADORES.get(codigo.upper())
+    if not cls:
+        raise HTTPException(404, f"Indicador {codigo} não existe")
+
+    scope = user_scope(user)
+    if not scope:
+        # Sem escopo → cálculo original
+        return cls(ano, q).calcular().to_dict()
+
+    # Com escopo → filtra detalhe e recalcula
+    try:
+        linhas = _detalhe_cached(codigo, ano, q)
+    except Exception:
+        linhas = []
+    if not linhas:
+        # Sem detalhe disponível → fallback para cálculo direto
+        return cls(ano, q).calcular().to_dict()
+
+    linhas = filtrar_linhas(linhas, scope)
+    denom = len(linhas)
+    numer = sum(1 for l in linhas if l.get("atingiu"))
+    inst = cls(ano, q)
+    meta = inst.meta
+    valor = round(100 * numer / denom, 2) if denom else 0.0
+    atingiu = valor <= meta if inst.invertido else valor >= meta
+    return {
+        "codigo": inst.codigo, "nome": inst.nome,
+        "ano": ano, "quadrimestre": q,
+        "componente": inst.componente, "bloco": inst.bloco,
+        "invertido": inst.invertido,
+        "numerador": numer, "denominador": denom,
+        "valor": valor, "meta": meta,
+        "atingiu_meta": atingiu,
+        "nota_tecnica": inst.nota_tecnica,
+        "detalhes": [],
+        "calculado_em": date.today().isoformat(),
+        "escopado": True,
+    }
+
+
+@app.get("/indicadores/codigo/{codigo}/{ano}/{quadrimestre}/detalhe")
+def detalhe_por_codigo(
+    codigo: str, ano: int, quadrimestre: int,
+    filtro: str = "todos",
+    q: str | None = None,
+    equipe_ine: str | None = None,
+    cnes: str | None = None,
+    page: int = 1,
+    page_size: int = 50,
+    user: dict = Depends(current_user),
+) -> dict:
+    linhas = _detalhe_cached(codigo, ano, quadrimestre)
+
+    # Filtro por status (suporta os 3 novos + legado)
+    if filtro == "pendente":
+        linhas = [l for l in linhas if l.get("status") == "pendente" or (not l.get("atingiu") and l.get("status") is None)]
+    elif filtro == "nao_alcancou":
+        linhas = [l for l in linhas if l.get("status") == "nao_alcancou"]
+    elif filtro == "pendentes":  # legado
+        linhas = [l for l in linhas if not l.get("atingiu")]
+    elif filtro == "atingiu":
+        linhas = [l for l in linhas if l.get("atingiu")]
+    elif filtro == "sem_consulta":
+        linhas = [l for l in linhas if (l.get("qt_consultas") or 0) == 0]
+
+    # Filtros explícitos (dropdowns na UI)
+    extra = {"q": q, "equipe_ine": equipe_ine, "cnes": cnes}
+    linhas = filtrar_linhas(linhas, extra)
+
+    # Escopo automático do usuário (equipe/UBS vinculadas no perfil)
+    scope = user_scope(user)
+    linhas = filtrar_linhas(linhas, scope)
+
+    # Contadores por status (somente após filtros opcionais, não do status)
+    contadores = {"atingiu": 0, "pendente": 0, "nao_alcancou": 0, "sem_status": 0}
+    for l in linhas:
+        st = l.get("status")
+        if st in contadores:
+            contadores[st] += 1
+        elif l.get("atingiu"):
+            contadores["atingiu"] += 1
+        else:
+            contadores["sem_status"] += 1
+
+    pag = paginar(linhas, page=page, page_size=page_size)
+    return {
+        "codigo": codigo.upper(), "ano": ano, "quadrimestre": quadrimestre,
+        "filtro": filtro, "escopo": scope, "contadores": contadores,
+        **pag,
+    }
+
+
+@app.get("/indicadores/codigo/{codigo}/{ano}/{quadrimestre}/ranking")
+def ranking_por_equipe(
+    codigo: str, ano: int, quadrimestre: int,
+    por: str = "equipe",  # "equipe" ou "ubs"
+    user: dict = Depends(current_user),
+) -> dict:
+    """Agrupa o detalhe por equipe (ou UBS) e calcula num/den por grupo."""
+    linhas = _detalhe_cached(codigo, ano, quadrimestre)
+    linhas = filtrar_linhas(linhas, user_scope(user))
+
+    cls = INDICADORES.get(codigo.upper())
+    invertido = getattr(cls, "invertido", False) if cls else False
+    meta = getattr(cls, "meta", 0.0) if cls else 0.0
+
+    grupos: dict = {}
+    for l in linhas:
+        if por == "ubs":
+            k = l.get("nu_cnes") or "—"
+            nome = l.get("no_unidade_saude") or "Sem UBS"
+            codigo_g = l.get("nu_cnes")
+        else:
+            k = l.get("nu_ine") or "—"
+            nome = l.get("no_equipe") or "Sem equipe"
+            codigo_g = l.get("nu_ine")
+        if k not in grupos:
+            grupos[k] = {"codigo": codigo_g, "nome": nome, "numerador": 0, "denominador": 0}
+        grupos[k]["denominador"] += 1
+        if l.get("atingiu"):
+            grupos[k]["numerador"] += 1
+
+    out = []
+    for g in grupos.values():
+        val = round(100 * g["numerador"] / g["denominador"], 2) if g["denominador"] else 0.0
+        atingiu = val <= meta if invertido else val >= meta
+        out.append({**g, "valor": val, "meta": meta, "atingiu": atingiu})
+    out.sort(key=lambda x: x["valor"], reverse=not invertido)
+    for i, g in enumerate(out, 1):
+        g["posicao"] = i
+    return {"codigo": codigo.upper(), "por": por, "ranking": out}
+
+
+@app.get("/indicadores/codigo/{codigo}/historico")
+def historico_indicador(
+    codigo: str,
+    quadrimestres: int = 6,
+    ate_ano: int | None = None,
+    ate_quadrimestre: int | None = None,
+    user: dict = Depends(current_user),
+) -> dict:
+    """Série histórica: últimos N quadrimestres do indicador (com escopo do user)."""
+    from datetime import date as _d
+    hoje = _d.today()
+    if ate_ano is None:
+        ate_ano = hoje.year
+    if ate_quadrimestre is None:
+        m = hoje.month
+        ate_quadrimestre = 1 if m <= 4 else 2 if m <= 8 else 3
+
+    pares = []
+    a, q = ate_ano, ate_quadrimestre
+    for _ in range(quadrimestres):
+        pares.append((a, q))
+        q -= 1
+        if q == 0: q = 3; a -= 1
+    pares.reverse()
+
+    serie = []
+    for (a, q) in pares:
+        try:
+            r = _indicador_com_escopo(codigo, a, q, user)
+            serie.append({
+                "ano": a, "quadrimestre": q, "label": f"{a}/Q{q}",
+                "numerador": r.get("numerador", 0),
+                "denominador": r.get("denominador", 0),
+                "valor": r.get("valor", 0.0),
+                "meta": r.get("meta", 0.0),
+                "atingiu": r.get("atingiu_meta", False),
+            })
+        except Exception as e:
+            serie.append({"ano": a, "quadrimestre": q, "label": f"{a}/Q{q}", "erro": str(e)})
+    return {"codigo": codigo.upper(), "quadrimestres": quadrimestres, "serie": serie}
+
+
+@app.get("/indicadores/codigo/{codigo}/{ano}/{quadrimestre}/filtros", dependencies=[Depends(require_read)])
+def detalhe_filtros(codigo: str, ano: int, quadrimestre: int) -> dict:
+    """Lista distinct de equipes e UBS presentes no detalhe (popula dropdowns)."""
+    linhas = _detalhe_cached(codigo, ano, quadrimestre)
+    eq = {}
+    ubs = {}
+    for l in linhas:
+        ine = l.get("nu_ine")
+        eqn = l.get("no_equipe")
+        if ine and ine not in eq:
+            eq[ine] = {"nu_ine": ine, "no_equipe": eqn or "", "qt": 0}
+        if ine:
+            eq[ine]["qt"] += 1
+        cnes_ = l.get("nu_cnes")
+        usn = l.get("no_unidade_saude")
+        if usn:
+            key = cnes_ or usn
+            if key not in ubs:
+                ubs[key] = {"nu_cnes": cnes_, "no_unidade_saude": usn, "qt": 0}
+            ubs[key]["qt"] += 1
+    return {
+        "equipes": sorted(eq.values(), key=lambda x: -x["qt"]),
+        "unidades": sorted(ubs.values(), key=lambda x: -x["qt"]),
+    }
+
+@app.get("/", response_class=HTMLResponse)
+def index() -> str:
+    links = "".join(
+        f'<li><a href="/indicadores/isf/2026/1/{cod}">{cod} — {cls.nome}</a></li>'
+        for cod, cls in INDICADORES.items()
+    )
+    return f"""
+    <!doctype html>
+    <html><head><meta charset="utf-8"><title>Mega APS</title>
+    <style>body{{font-family:system-ui;margin:2rem;max-width:760px;color:#222}}
+    h1{{color:#2c5282}}h2{{margin-top:1.5rem;color:#1a365d}}
+    code{{background:#edf2f7;padding:2px 4px;border-radius:3px;font-size:.9em}}
+    a{{color:#2b6cb0}}</style>
+    </head><body>
+    <h1>Mega APS</h1>
+    <p>Município: <b>{settings.municipio_nome}</b> (IBGE {settings.municipio_ibge}) — População {settings.populacao:,}</p>
+
+    <h2>Indicadores ISF (Previne Brasil)</h2>
+    <ul>{links}</ul>
+
+    <h2>Relatórios BPA (produção)</h2>
+    <ul>
+      <li><code>GET /bpa/profissionais?ini=2026-01-01&fim=2026-04-30</code></li>
+      <li><code>GET /bpa/procedimentos?ini=2026-01-01&fim=2026-04-30</code></li>
+      <li><code>GET /bpa/unidades?ini=2026-01-01&fim=2026-04-30</code></li>
+    </ul>
+
+    <h2>Cadastro</h2>
+    <ul>
+      <li><code>GET /cadastro/resumo</code></li>
+      <li><code>GET /cadastro/duplicidades/cpf</code> / <code>/cns</code></li>
+      <li><code>GET /cadastro/equipes</code></li>
+      <li><code>GET /cadastro/sem-atendimento?meses=12</code></li>
+    </ul>
+
+    <h2>Sistema</h2>
+    <ul>
+      <li><code>GET /health</code></li>
+      <li><a href="/docs">/docs</a> — Swagger UI</li>
+    </ul>
+    </body></html>
+    """
+
+
+@app.get("/health")
+def health() -> dict:
+    try:
+        info = ping()
+        return {"status": "ok", "db": info.get("db"), "versao": info.get("versao", "")[:80]}
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=str(e))
+
+
+def _nota_previne(valor: float, meta: float, invertido: bool = False) -> float:
+    """Nota 0-10 por indicador, fórmula Previne Brasil:
+       - Regulares: nota = min(valor/meta, 1) × 10 (acima da meta = 10)
+       - Invertidos (quanto menor melhor): nota = min(meta/valor, 1) × 10 quando valor>0
+    """
+    if meta is None or meta <= 0:
+        return 0.0
+    if invertido:
+        if not valor or valor <= 0: return 10.0
+        return round(min(meta / valor, 1.0) * 10, 2)
+    return round(min((valor or 0) / meta, 1.0) * 10, 2)
+
+
+@app.get("/indicadores/isf/{ano}/{quadrimestre}")
+def listar(ano: int, quadrimestre: int, user: dict = Depends(current_user)) -> dict:
+    resultados = []
+    for codigo, cls in INDICADORES.items():
+        try:
+            r = _indicador_com_escopo(codigo, ano, quadrimestre, user)
+            r["nota"] = _nota_previne(r.get("valor", 0), r.get("meta", 0), r.get("invertido", False))
+            resultados.append(r)
+        except Exception as e:
+            resultados.append({"codigo": codigo, "erro": str(e)})
+    notas = [r["nota"] for r in resultados if "nota" in r]
+    isf_final = round(sum(notas) / len(notas), 2) if notas else 0.0
+    return {"ano": ano, "quadrimestre": quadrimestre, "indicadores": resultados,
+            "isf_final": isf_final, "qt_indicadores": len(notas),
+            "escopo": user_scope(user)}
+
+
+@app.get("/indicadores/isf/{ano}/{quadrimestre}/{codigo}")
+def obter(ano: int, quadrimestre: int, codigo: str) -> dict:
+    cls = INDICADORES.get(codigo.upper())
+    if not cls:
+        raise HTTPException(status_code=404, detail=f"Indicador {codigo} não implementado")
+    return cls(ano, quadrimestre).calcular().to_dict()
+
+
+@app.get("/bpa/profissionais", dependencies=[Depends(require_read)])
+def bpa_profissionais(ini: date, fim: date) -> dict:
+    dados = bpa.producao_por_profissional(ini, fim)
+    return {"ini": ini.isoformat(), "fim": fim.isoformat(), "total": len(dados), "linhas": dados}
+
+
+@app.get("/bpa/procedimentos", dependencies=[Depends(require_read)])
+def bpa_procedimentos(ini: date, fim: date) -> dict:
+    dados = bpa.producao_por_procedimento(ini, fim)
+    return {"ini": ini.isoformat(), "fim": fim.isoformat(), "total": len(dados), "linhas": dados}
+
+
+@app.get("/bpa/unidades", dependencies=[Depends(require_read)])
+def bpa_unidades(ini: date, fim: date) -> dict:
+    dados = bpa.producao_por_unidade(ini, fim)
+    return {"ini": ini.isoformat(), "fim": fim.isoformat(), "total": len(dados), "linhas": dados}
+
+
+@app.get("/cadastro/resumo", dependencies=[Depends(require_read)])
+def cad_resumo() -> dict:
+    return cadastro.resumo()
+
+
+@app.get("/cadastro/duplicidades/cpf", dependencies=[Depends(require_read)])
+def cad_dup_cpf(limite: int = 100) -> dict:
+    dados = cadastro.duplicidades_por_cpf(limite)
+    return {"total": len(dados), "linhas": dados}
+
+
+@app.get("/cadastro/duplicidades/cns", dependencies=[Depends(require_read)])
+def cad_dup_cns(limite: int = 100) -> dict:
+    dados = cadastro.duplicidades_por_cns(limite)
+    return {"total": len(dados), "linhas": dados}
+
+
+@app.get("/cadastro/inconsistencias", dependencies=[Depends(require_read)])
+def cad_inconsistencias(busca: str = "", page: int = 1, page_size: int = 50) -> dict:
+    return inconsistencias.inconsistencias(busca=busca, page=page, page_size=page_size)
+
+
+@app.get("/cadastro/duplicidades", dependencies=[Depends(require_read)])
+def cad_duplicidades(
+    tipo: str = "cpf",
+    busca: str = "",
+    page: int = 1,
+    page_size: int = 50,
+) -> dict:
+    return cadastro.duplicidades(tipo=tipo, busca=busca, page=page, page_size=page_size)
+
+
+@app.get("/cadastro/equipes", dependencies=[Depends(require_read)])
+def cad_equipes() -> dict:
+    dados = cadastro.distribuicao_por_equipe()
+    return {"total": len(dados), "linhas": dados}
+
+
+@app.get("/cadastro/sem-atendimento", dependencies=[Depends(require_read)])
+def cad_sem_atendimento(meses: int = 12, limite: int = 200) -> dict:
+    dados = cadastro.sem_atendimento_ha_mais_de(meses, limite)
+    return {"meses": meses, "total": len(dados), "linhas": dados}
+
+
+# ============ PSE ============
+@app.get("/pse/{ano}/{quadrimestre}", dependencies=[Depends(require_read)])
+def pse_indicadores(ano: int, quadrimestre: int) -> dict:
+    q = quadrimestre
+    ini = date(ano, (q - 1) * 4 + 1, 1)
+    fim_m = q * 4
+    fim = date(ano, 12, 31) if fim_m == 12 else date(ano, fim_m + 1, 1).replace(day=1)
+    if fim_m != 12:
+        from datetime import timedelta
+        fim = fim - timedelta(days=1)
+    return pse.calcular_indicadores(ini, fim)
+
+
+@app.get("/pse/{ano}/{quadrimestre}/detalhe", dependencies=[Depends(require_read)])
+def pse_detalhe(ano: int, quadrimestre: int) -> dict:
+    q = quadrimestre
+    ini = date(ano, (q - 1) * 4 + 1, 1)
+    fim_m = q * 4
+    fim = date(ano, 12, 31) if fim_m == 12 else date(ano, fim_m + 1, 1).replace(day=1)
+    if fim_m != 12:
+        from datetime import timedelta
+        fim = fim - timedelta(days=1)
+    return {"ini": str(ini), "fim": str(fim), "escolas": pse.detalhe_por_escola(ini, fim)}
+
+
+# ============ Território ============
+@app.get("/territorio/resumo", dependencies=[Depends(require_read)])
+def ter_resumo() -> dict:
+    return territorio.resumo_territorio()
+
+
+@app.get("/territorio/acs", dependencies=[Depends(require_read)])
+def ter_acs() -> dict:
+    d = territorio.acs_por_equipe()
+    return {"total": len(d), "linhas": d}
+
+
+@app.get("/territorio/microareas", dependencies=[Depends(require_read)])
+def ter_microareas(ine: str | None = None) -> dict:
+    d = territorio.microareas_por_equipe(ine)
+    return {"total": len(d), "linhas": d}
+
+
+@app.get("/territorio/familias", dependencies=[Depends(require_read)])
+def ter_familias(ine: str | None = None, microarea: str | None = None, limite: int = 300) -> dict:
+    d = territorio.familias(ine, microarea, limite)
+    return {"total": len(d), "linhas": d}
+
+
+@app.get("/territorio/visitas-geo", dependencies=[Depends(require_read)])
+def ter_visitas_geo(
+    ini: date, fim: date,
+    ine: str | None = None,
+    microarea: str | None = None,
+    acs: str | None = None,
+    cnes: str | None = None,
+    limite: int = 3000,
+) -> dict:
+    d = territorio.visitas_geo(str(ini), str(fim), ine, microarea, acs, cnes, limite)
+    cidadaos = {v["cidadao_id"] for v in d if v.get("cidadao_id")}
+    acs_set = {v["acs"] for v in d if v.get("acs")}
+    ubs_set = {v["no_unidade_saude"] for v in d if v.get("no_unidade_saude")}
+    return {
+        "ini": str(ini), "fim": str(fim),
+        "total_visitas": len(d),
+        "total_cidadaos": len(cidadaos),
+        "total_acs": len(acs_set),
+        "total_ubs": len(ubs_set),
+        "pontos": d,
+    }
+
+
+@app.get("/territorio/acs-geo", dependencies=[Depends(require_read)])
+def ter_acs_geo(ini: date, fim: date, cnes: str | None = None) -> dict:
+    d = territorio.lista_acs_periodo(str(ini), str(fim), cnes)
+    return {"total": len(d), "linhas": d}
+
+
+@app.get("/territorio/ubs-geo", dependencies=[Depends(require_read)])
+def ter_ubs_geo(ini: date, fim: date) -> dict:
+    d = territorio.lista_ubs_periodo(str(ini), str(fim))
+    return {"total": len(d), "linhas": d}
+
+
+# ============ Alertas ============
+@app.get("/alertas", dependencies=[Depends(require_read)])
+def get_alertas() -> dict:
+    return {"alertas": alertas.alertas_criticos()}
+
+
+# ============ Recalls ============
+@app.get("/recalls", dependencies=[Depends(require_read)])
+def get_recalls_resumo() -> dict:
+    return recalls.resumo()
+
+
+@app.get("/recalls/criancas-12m", dependencies=[Depends(require_read)])
+def rec_criancas(dias: int = 30) -> dict:
+    d = recalls.criancas_prestes_12m(dias)
+    return {"total": len(d), "janela_dias": dias, "linhas": d}
+
+
+@app.get("/recalls/gestantes-urgente", dependencies=[Depends(require_read)])
+def rec_gestantes(sem_max: int = 16) -> dict:
+    d = recalls.gestantes_sem_prenatal_urgente(sem_max)
+    return {"total": len(d), "semanas_max": sem_max, "linhas": d}
+
+
+@app.get("/recalls/has-vencer", dependencies=[Depends(require_read)])
+def rec_has(dias: int = 30) -> dict:
+    d = recalls.has_prestes_vencer(dias)
+    return {"total": len(d), "janela_dias": dias, "linhas": d}
+
+
+@app.get("/recalls/dm-vencer", dependencies=[Depends(require_read)])
+def rec_dm(dias: int = 30) -> dict:
+    d = recalls.dm_hba1c_prestes_vencer(dias)
+    return {"total": len(d), "janela_dias": dias, "linhas": d}
+
+
+# ============ PDF ============
+@app.get("/pdf/indicador/{codigo}/{ano}/{quadrimestre}")
+def pdf_indicador(
+    codigo: str, ano: int, quadrimestre: int,
+    filtro: str = "pendentes",
+    equipe_ine: str | None = None,
+    cnes: str | None = None,
+    user: dict = Depends(current_user),
+) -> Response:
+    cls = INDICADORES.get(codigo.upper())
+    if not cls:
+        raise HTTPException(404, "Indicador não existe")
+    linhas = _detalhe_cached(codigo, ano, quadrimestre)
+    if filtro == "pendentes": linhas = [l for l in linhas if not l.get("atingiu")]
+    elif filtro == "atingiu": linhas = [l for l in linhas if l.get("atingiu")]
+    linhas = filtrar_linhas(linhas, {"equipe_ine": equipe_ine, "cnes": cnes})
+    linhas = filtrar_linhas(linhas, user_scope(user))
+
+    # Info da UBS e equipe escolhidas
+    ubs_nome = None; eq_nome = None
+    if cnes:
+        first = next((l for l in linhas if l.get("nu_cnes") == cnes), None)
+        ubs_nome = first.get("no_unidade_saude") if first else cnes
+    if equipe_ine:
+        first = next((l for l in linhas if l.get("nu_ine") == equipe_ine), None)
+        eq_nome = first.get("no_equipe") if first else equipe_ine
+
+    pdf = pdfgen.gerar_pdf_busca_ativa(
+        titulo=f"Busca ativa · {codigo.upper()}",
+        subtitulo=f"{cls.nome} — {ano}/Q{quadrimestre} — filtro: {filtro}",
+        linhas=linhas, equipe=eq_nome, ubs=ubs_nome,
+    )
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{codigo}-{ano}Q{quadrimestre}-{filtro}.pdf"'})
+
+
+@app.get("/pdf/recall/{tipo}")
+def pdf_recall(tipo: str, user: dict = Depends(current_user)) -> Response:
+    mapa = {
+        "criancas-12m":       (recalls.criancas_prestes_12m, "Crianças que completam 12 meses", "Ação: agendar vacinação"),
+        "gestantes-urgente":  (recalls.gestantes_sem_prenatal_urgente, "Gestantes sem pré-natal", "Ação: agendar 1ª consulta"),
+        "has-vencer":         (recalls.has_prestes_vencer, "Hipertensos com consulta prestes a vencer", "Ação: reagendar consulta"),
+        "dm-vencer":          (recalls.dm_hba1c_prestes_vencer, "Diabéticos com HbA1c a vencer", "Ação: solicitar HbA1c"),
+    }
+    if tipo not in mapa:
+        raise HTTPException(404, "Recall desconhecido")
+    fn, titulo, subtit = mapa[tipo]
+    linhas = filtrar_linhas(fn(), user_scope(user))
+    pdf = pdfgen.gerar_pdf_busca_ativa(titulo=f"Recall · {titulo}", subtitulo=subtit, linhas=linhas)
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="recall-{tipo}.pdf"'})
+
+
+@app.get("/indicadores/isf/{ano}/{quadrimestre}/{codigo}/detalhe")
+def detalhar(
+    ano: int,
+    quadrimestre: int,
+    codigo: str,
+    filtro: str = "todos",
+) -> dict:
+    cls = INDICADORES.get(codigo.upper())
+    if not cls or not hasattr(cls, "detalhar"):
+        raise HTTPException(status_code=404, detail=f"Detalhe não disponível para {codigo}")
+    linhas = cls(ano, quadrimestre).detalhar()
+    if filtro == "pendentes":
+        linhas = [l for l in linhas if not l.get("atingiu")]
+    elif filtro == "sem_consulta":
+        linhas = [l for l in linhas if (l.get("qt_consultas") or 0) == 0]
+    elif filtro == "atingiu":
+        linhas = [l for l in linhas if l.get("atingiu")]
+    return {
+        "codigo": codigo.upper(),
+        "ano": ano,
+        "quadrimestre": quadrimestre,
+        "filtro": filtro,
+        "total": len(linhas),
+        "linhas": linhas,
+    }
+
+# reload

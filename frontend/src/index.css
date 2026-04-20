@@ -1,0 +1,31 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Leaflet — garantir que o container tenha altura (sem isso fica branco) */
+.leaflet-container {
+  height: 100%;
+  width: 100%;
+  background: #f1f5f9;
+}
+.leaflet-popup-content-wrapper { border-radius: 8px; }
+.leaflet-popup-content { margin: 10px 12px; }
+
+:root {
+  color-scheme: light;
+  font-family: 'Inter', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  @apply text-slate-800;
+}
+
+/* scrollbar fina */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(203 213 225) transparent;
+}
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-thumb { background: rgb(203 213 225); border-radius: 4px; }
+*::-webkit-scrollbar-thumb:hover { background: rgb(148 163 184); }
