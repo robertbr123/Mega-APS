@@ -23,7 +23,7 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-*}
       TRIAL_DIAS: ${TRIAL_DIAS:-30}
     ports:
-      - "8000:8000"
+      - "8010:8000"
 
   administrador-frontend:
     build: ./frontend
