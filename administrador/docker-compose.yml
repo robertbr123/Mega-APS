@@ -1,0 +1,37 @@
+# Mega APS — Servidor Administrador
+# Deploy: Dokploy > New Project > Docker Compose > Import
+#
+# Pré-requisito:
+#  - Já ter um serviço PostgreSQL rodando no Dokploy
+#  - Criar banco "administrador" nele (pode usar o mesmo user do Postgres)
+#  - A DATABASE_URL aponta para esse Postgres via rede interna do Dokploy
+#
+# Depois de subir:
+#  - As chaves RSA são geradas automaticamente no primeiro boot e salvas no banco
+#  - Pegue a chave pública em GET /api/licenca/public-key e cole no Mega APS
+version: "3.9"
+
+services:
+  administrador-backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?defina uma senha forte}
+      JWT_SECRET: ${JWT_SECRET:?gere 64 chars aleatórios}
+      DATABASE_URL: ${DATABASE_URL:?aponte para o Postgres do Dokploy}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      TRIAL_DIAS: ${TRIAL_DIAS:-30}
+    ports:
+      - "8000:8000"
+
+  administrador-frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - administrador-backend
+    environment:
+      # Proxy interno do nginx (ver nginx.conf)
+      ADMINISTRADOR_API_URL: "http://administrador-backend:8000"
+    ports:
+      - "80:80"

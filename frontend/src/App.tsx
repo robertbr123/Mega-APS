@@ -23,7 +23,9 @@ import Vulnerabilidade from "./pages/Vulnerabilidade";
 import Usuarios from "./pages/Usuarios";
 import Perfis from "./pages/Perfis";
 import BemVindo from "./pages/BemVindo";
+import LicencaBloqueada from "./pages/LicencaBloqueada";
 import Login from "./pages/Login";
+import { useQuery } from "@tanstack/react-query";
 import { PeriodoProvider } from "./contexts/PeriodoContext";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { ToastProvider } from "./contexts/ToastContext";
@@ -32,6 +34,16 @@ function RequireAuth({ children }: { children: JSX.Element }) {
   const { user } = useAuth();
   const loc = useLocation();
   if (!user) return <Navigate to="/login" state={{ from: loc }} replace />;
+  return children;
+}
+
+function LicencaGuard({ children }: { children: JSX.Element }) {
+  const { data } = useQuery({
+    queryKey: ["licenca-check"],
+    queryFn: async () => (await fetch("/api/licenca/status")).json(),
+    refetchInterval: 5 * 60_000,
+  });
+  if (data && data.valido === false) return <LicencaBloqueada />;
   return children;
 }
 
@@ -48,8 +60,8 @@ export default function App() {
      <AuthProvider>
       <PeriodoProvider>
         <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route path="/" element={<RequireAuth><Layout /></RequireAuth>}>
+          <Route path="/login" element={<LicencaGuard><Login /></LicencaGuard>} />
+          <Route path="/" element={<LicencaGuard><RequireAuth><Layout /></RequireAuth></LicencaGuard>}>
             <Route index element={<Dashboard />} />
             <Route path="isf" element={<Navigate to="/comp/ISF" replace />} />
             <Route path="isf/:codigo" element={<IndicadorDetalhe />} />

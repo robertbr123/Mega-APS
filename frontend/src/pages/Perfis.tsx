@@ -60,7 +60,7 @@ export default function Perfis() {
   function toggle(role: string, codigo: string) {
     // Admin: bloqueia toggle das permissões críticas
     if (role === "admin" && ["usuarios.listar", "usuarios.criar", "perfis.view"].includes(codigo)) {
-      toast.show("Esta permissão é crítica para o admin e não pode ser alterada.", "warning");
+      toast.warning("Permissão crítica", "Esta permissão é obrigatória para o administrador.");
       return;
     }
     setMatriz(m => ({
@@ -74,11 +74,11 @@ export default function Perfis() {
     setSavingRole(role);
     try {
       await api.salvarPermissoesPerfil(role, matriz[role]);
-      toast.show(`Permissões de ${role} salvas`, "success");
+      toast.success("Permissões salvas", `Perfil ${role} atualizado`);
       setDirtyRoles(s => { const n = new Set(s); n.delete(role); return n; });
       refetch();
     } catch (e: any) {
-      toast.show(e.message || "Erro ao salvar", "error");
+      toast.error("Erro ao salvar", e.message);
     } finally {
       setSavingRole(null);
     }
@@ -89,10 +89,10 @@ export default function Perfis() {
     setSavingRole(role);
     try {
       await api.resetPermissoesPerfil(role);
-      toast.show(`Permissões de ${role} restauradas ao padrão`, "success");
+      toast.success("Permissões restauradas", `Perfil ${role} voltou ao padrão`);
       refetch();
     } catch (e: any) {
-      toast.show(e.message || "Erro", "error");
+      toast.error("Erro", e.message);
     } finally {
       setSavingRole(null);
     }
@@ -130,7 +130,7 @@ export default function Perfis() {
                   </div>
                   <p className="text-xs mt-1 opacity-80 line-clamp-3">{p.descricao}</p>
                   <div className="flex items-center gap-2 mt-2 flex-wrap">
-                    <Badge variant="outline">{p.qt_permissoes} permissões</Badge>
+                    <Badge variant="neutral">{p.qt_permissoes} permissões</Badge>
                     <span className="text-xs opacity-70">
                       · {usersByRole[p.role] ?? 0} usuário(s) ativo(s)
                     </span>

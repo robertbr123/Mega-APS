@@ -11,6 +11,8 @@ import { usePeriodo } from "@/contexts/PeriodoContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
 import { useState } from "react";
+import LicencaBanner from "./LicencaBanner";
+import LicencaBadge from "./LicencaBadge";
 
 type NavItem = { to: string; label: string; icon: any; roles?: string[] };
 
@@ -77,7 +79,7 @@ export default function Layout() {
             </NavLink>
           ))}
         </nav>
-        <div className="p-4 border-t border-white/10 text-xs text-white/60 shrink-0">
+        <div className="p-4 border-t border-white/10 text-xs text-white/60 shrink-0 space-y-1.5">
           {mun ? (
             <>
               <div className="font-medium text-white/90">{mun.nome}</div>
@@ -85,6 +87,7 @@ export default function Layout() {
               <div>{mun.populacao.toLocaleString("pt-BR")} hab.</div>
             </>
           ) : "..."}
+          <LicencaBadge />
         </div>
       </aside>
 
@@ -137,6 +140,7 @@ export default function Layout() {
             )}
           </div>
         </header>
+        <LicencaBanner />
         <main className="flex-1 p-6 bg-slate-50 overflow-auto">
           <Outlet />
         </main>

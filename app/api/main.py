@@ -20,6 +20,9 @@ from app.auth.deps import require_read, require_admin, current_user
 from app.auth import users_db
 from app.auth.scope import user_scope, filtrar_linhas, paginar
 from app import config_store
+from app.licenca import iniciar_verificacao_periodica
+from app.licenca.middleware import LicencaMiddleware
+from app.licenca.rotas import router as licenca_router
 
 config_store.init()
 
@@ -39,7 +42,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Middleware de licença: bloqueia endpoints se licença inválida
+app.add_middleware(LicencaMiddleware)
+
+# Inicia verificação periódica da licença (thread daemon)
+@app.on_event("startup")
+def _iniciar_licenca() -> None:
+    iniciar_verificacao_periodica()
+
 app.include_router(auth_router)
+app.include_router(licenca_router)
 
 
 @app.get("/pacientes/buscar", dependencies=[Depends(require_read)])

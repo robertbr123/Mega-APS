@@ -13,6 +13,22 @@ from reportlab.platypus import (
 )
 
 from app.config import settings
+from app.licenca import estado_atual
+
+
+def _rodape_licenciado(canvas, doc):
+    """Watermark de rodapé em TODAS as páginas. Identifica para quem o sistema foi
+    licenciado — se o PDF vazar, a origem fica rastreável."""
+    est = estado_atual()
+    cliente = est.cliente or "—"
+    ibge = est.ibge or settings.municipio_ibge
+    trial_tag = " · TRIAL" if est.trial else ""
+    texto = f"Licenciado para: {cliente} — IBGE {ibge}{trial_tag} · Mega APS · Pág. {doc.page}"
+    canvas.saveState()
+    canvas.setFont("Helvetica", 7)
+    canvas.setFillColorRGB(0.45, 0.45, 0.5)
+    canvas.drawCentredString(A4[0] / 2, 8 * mm, texto)
+    canvas.restoreState()
 
 
 def _fmt_cpf(c):
@@ -111,6 +127,6 @@ def gerar_pdf_busca_ativa(
         "Registre no e-SUS (FAI/FAD/visita) a realização da ação.", p_foot,
     ))
 
-    doc.build(elements)
+    doc.build(elements, onFirstPage=_rodape_licenciado, onLaterPages=_rodape_licenciado)
     buffer.seek(0)
     return buffer.read()

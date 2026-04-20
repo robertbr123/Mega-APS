@@ -1,0 +1,275 @@
+"""Camada PostgreSQL para licenças, log de checks e chaves RSA."""
+from __future__ import annotations
+import json
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
+
+from app import config
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS licencas (
+    id SERIAL PRIMARY KEY,
+    ibge TEXT NOT NULL UNIQUE,
+    cidade TEXT NOT NULL,
+    uf TEXT,
+    cliente_nome TEXT NOT NULL,
+    email_contato TEXT,
+    telefone TEXT,
+    status TEXT NOT NULL DEFAULT 'ativa',
+    trial BOOLEAN NOT NULL DEFAULT FALSE,
+    expira_em DATE NOT NULL,
+    modulos JSONB NOT NULL DEFAULT '[]'::jsonb,
+    install_uuid TEXT,
+    versao_cliente TEXT,
+    ultimo_check TIMESTAMPTZ,
+    total_checks INTEGER NOT NULL DEFAULT 0,
+    observacoes TEXT,
+    criada_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    atualizada_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_lic_ibge ON licencas(ibge);
+CREATE INDEX IF NOT EXISTS idx_lic_status ON licencas(status);
+
+CREATE TABLE IF NOT EXISTS check_log (
+    id BIGSERIAL PRIMARY KEY,
+    ibge TEXT NOT NULL,
+    ts TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    install_uuid TEXT,
+    versao TEXT,
+    ip TEXT,
+    resultado TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_check_ibge_ts ON check_log(ibge, ts);
+
+-- Armazena as chaves RSA (1 linha sempre). Backup do Postgres cobre tudo.
+CREATE TABLE IF NOT EXISTS chaves_rsa (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    private_pem TEXT NOT NULL,
+    public_pem TEXT NOT NULL,
+    criada_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+"""
+
+
+_pool: ConnectionPool | None = None
+
+
+def init_db() -> None:
+    """Cria pool e tabelas. Chamado no startup."""
+    global _pool
+    _pool = ConnectionPool(conninfo=config.DATABASE_URL, min_size=1, max_size=10,
+                           kwargs={"row_factory": dict_row})
+    _pool.wait()
+    with _pool.connection() as con:
+        con.execute(SCHEMA)
+
+
+@contextmanager
+def _conn():
+    if _pool is None:
+        raise RuntimeError("Pool não inicializado (init_db ainda não chamado)")
+    with _pool.connection() as con:
+        yield con
+
+
+# --- CRUD de licenças ---
+
+def list_licencas(
+    status: str | None = None,
+    busca: str | None = None,
+    trial: bool | None = None,
+) -> list[dict]:
+    sql = "SELECT * FROM licencas WHERE 1=1"
+    params: list = []
+    if status:
+        sql += " AND status = %s"
+        params.append(status)
+    if trial is not None:
+        sql += " AND trial = %s"
+        params.append(trial)
+    if busca:
+        sql += " AND (ibge ILIKE %s OR cidade ILIKE %s OR cliente_nome ILIKE %s)"
+        t = f"%{busca}%"
+        params += [t, t, t]
+    sql += " ORDER BY atualizada_em DESC"
+    with _conn() as con:
+        rows = con.execute(sql, params).fetchall()
+    return [_normalizar(r) for r in rows]
+
+
+def get_by_ibge(ibge: str) -> dict | None:
+    with _conn() as con:
+        r = con.execute("SELECT * FROM licencas WHERE ibge = %s", (ibge,)).fetchone()
+    return _normalizar(r) if r else None
+
+
+def get_by_id(lid: int) -> dict | None:
+    with _conn() as con:
+        r = con.execute("SELECT * FROM licencas WHERE id = %s", (lid,)).fetchone()
+    return _normalizar(r) if r else None
+
+
+def create_licenca(data: dict) -> dict:
+    modulos = json.dumps(data.get("modulos") or [])
+    with _conn() as con:
+        r = con.execute(
+            """INSERT INTO licencas
+               (ibge, cidade, uf, cliente_nome, email_contato, telefone, status, trial,
+                expira_em, modulos, install_uuid, observacoes)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s)
+               RETURNING *""",
+            (
+                data["ibge"], data["cidade"], data.get("uf"), data["cliente_nome"],
+                data.get("email_contato"), data.get("telefone"),
+                data.get("status", "ativa"),
+                bool(data.get("trial")),
+                data["expira_em"],
+                modulos,
+                data.get("install_uuid"),
+                data.get("observacoes"),
+            ),
+        ).fetchone()
+    return _normalizar(r)
+
+
+def update_licenca(lid: int, **fields) -> dict | None:
+    permitidos = {
+        "cidade", "uf", "cliente_nome", "email_contato", "telefone",
+        "status", "trial", "expira_em", "modulos", "observacoes",
+        "install_uuid", "versao_cliente", "ultimo_check",
+    }
+    fields = {k: v for k, v in fields.items() if k in permitidos and v is not None}
+    if not fields:
+        return get_by_id(lid)
+    if "modulos" in fields and not isinstance(fields["modulos"], str):
+        fields["modulos"] = json.dumps(fields["modulos"])
+    sets_sql = []
+    vals = []
+    for k, v in fields.items():
+        if k == "modulos":
+            sets_sql.append(f"{k} = %s::jsonb")
+        else:
+            sets_sql.append(f"{k} = %s")
+        vals.append(v)
+    sets_sql.append("atualizada_em = NOW()")
+    vals.append(lid)
+    sql = f"UPDATE licencas SET {', '.join(sets_sql)} WHERE id = %s RETURNING *"
+    with _conn() as con:
+        r = con.execute(sql, vals).fetchone()
+    return _normalizar(r) if r else None
+
+
+def delete_licenca(lid: int) -> None:
+    with _conn() as con:
+        con.execute("DELETE FROM licencas WHERE id = %s", (lid,))
+
+
+def incrementar_check(ibge: str, install_uuid: str | None, versao: str | None) -> None:
+    with _conn() as con:
+        con.execute(
+            """UPDATE licencas
+               SET total_checks = total_checks + 1,
+                   ultimo_check = NOW(),
+                   install_uuid = COALESCE(%s, install_uuid),
+                   versao_cliente = COALESCE(%s, versao_cliente),
+                   atualizada_em = NOW()
+               WHERE ibge = %s""",
+            (install_uuid, versao, ibge),
+        )
+
+
+def registrar_check(ibge: str, install_uuid: str | None, versao: str | None,
+                    ip: str | None, resultado: str) -> None:
+    with _conn() as con:
+        con.execute(
+            "INSERT INTO check_log (ibge, install_uuid, versao, ip, resultado) VALUES (%s,%s,%s,%s,%s)",
+            (ibge, install_uuid, versao, ip, resultado),
+        )
+
+
+def metricas() -> dict:
+    today = datetime.now(timezone.utc).date()
+    em30dias = today + timedelta(days=30)
+    with _conn() as con:
+        total = con.execute("SELECT COUNT(*) AS n FROM licencas").fetchone()["n"]
+        ativas = con.execute(
+            "SELECT COUNT(*) AS n FROM licencas WHERE status='ativa' AND expira_em >= %s",
+            (today,),
+        ).fetchone()["n"]
+        expiradas = con.execute(
+            "SELECT COUNT(*) AS n FROM licencas WHERE expira_em < %s",
+            (today,),
+        ).fetchone()["n"]
+        trial = con.execute(
+            "SELECT COUNT(*) AS n FROM licencas WHERE trial=TRUE AND status='ativa' AND expira_em >= %s",
+            (today,),
+        ).fetchone()["n"]
+        expirando = con.execute(
+            "SELECT COUNT(*) AS n FROM licencas WHERE status='ativa' AND expira_em BETWEEN %s AND %s",
+            (today, em30dias),
+        ).fetchone()["n"]
+        checks_24h = con.execute(
+            "SELECT COUNT(*) AS n FROM check_log WHERE ts >= NOW() - INTERVAL '1 day'"
+        ).fetchone()["n"]
+    return {
+        "total": total, "ativas": ativas, "expiradas": expiradas,
+        "trial": trial, "expirando_em_30_dias": expirando, "checks_24h": checks_24h,
+    }
+
+
+# --- Chaves RSA persistentes ---
+
+def get_chaves_rsa() -> tuple[str, str] | None:
+    with _conn() as con:
+        r = con.execute("SELECT private_pem, public_pem FROM chaves_rsa WHERE id = 1").fetchone()
+    return (r["private_pem"], r["public_pem"]) if r else None
+
+
+def salvar_chaves_rsa(private_pem: str, public_pem: str) -> None:
+    with _conn() as con:
+        con.execute(
+            """INSERT INTO chaves_rsa (id, private_pem, public_pem) VALUES (1, %s, %s)
+               ON CONFLICT (id) DO UPDATE SET private_pem = EXCLUDED.private_pem,
+                                              public_pem = EXCLUDED.public_pem""",
+            (private_pem, public_pem),
+        )
+
+
+# --- Trial automático ---
+
+def criar_trial(ibge: str, cidade: str, uf: str | None, install_uuid: str | None) -> dict:
+    expira = (datetime.now(timezone.utc) + timedelta(days=config.TRIAL_DIAS)).date()
+    return create_licenca({
+        "ibge": ibge,
+        "cidade": cidade or f"Município {ibge}",
+        "uf": uf,
+        "cliente_nome": f"Trial — {cidade or ibge}",
+        "status": "ativa",
+        "trial": True,
+        "expira_em": expira.isoformat(),
+        "modulos": ["isf", "qualidade", "bpa"],
+        "install_uuid": install_uuid,
+        "observacoes": f"Trial automático de {config.TRIAL_DIAS} dias.",
+    })
+
+
+# --- Helpers ---
+
+def _normalizar(row: dict | None) -> dict:
+    """Converte tipos Postgres → JSON-friendly."""
+    if not row:
+        return {}
+    d = dict(row)
+    # datas → ISO string
+    for k in ("expira_em", "criada_em", "atualizada_em", "ultimo_check"):
+        if k in d and d[k] is not None and not isinstance(d[k], str):
+            d[k] = d[k].isoformat() if hasattr(d[k], "isoformat") else str(d[k])
+    # jsonb vem como list/dict — mantém
+    if "modulos" in d and isinstance(d["modulos"], str):
+        try: d["modulos"] = json.loads(d["modulos"])
+        except Exception: d["modulos"] = []
+    return d

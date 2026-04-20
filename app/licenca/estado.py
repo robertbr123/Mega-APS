@@ -1,0 +1,52 @@
+"""Estado da licença (singleton em memória, carregado no boot)."""
+from __future__ import annotations
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from typing import Any
+
+
+@dataclass
+class LicencaEstado:
+    ibge: str = ""
+    cidade: str = ""
+    uf: str = ""
+    cliente: str = ""
+    valido: bool = False
+    status: str = "desconhecido"   # ativa | suspensa | expirada
+    trial: bool = False
+    expira_em: str = ""            # YYYY-MM-DD
+    modulos: list[str] = field(default_factory=list)
+    motivo: str = ""
+    erro_comunicacao: str = ""
+    ultima_verificacao: str = ""   # ISO
+
+    def dias_restantes(self) -> int:
+        if not self.expira_em:
+            return -1
+        try:
+            d = date.fromisoformat(self.expira_em)
+            return (d - date.today()).days
+        except Exception:
+            return -1
+
+    def expirando_em_breve(self, dias_aviso: int = 30) -> bool:
+        dr = self.dias_restantes()
+        return self.valido and 0 <= dr <= dias_aviso
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "ibge": self.ibge,
+            "cidade": self.cidade,
+            "uf": self.uf,
+            "cliente": self.cliente,
+            "valido": self.valido,
+            "status": self.status,
+            "trial": self.trial,
+            "expira_em": self.expira_em,
+            "modulos": self.modulos,
+            "motivo": self.motivo,
+            "erro_comunicacao": self.erro_comunicacao,
+            "dias_restantes": self.dias_restantes(),
+            "expirando_em_breve": self.expirando_em_breve(),
+            "ultima_verificacao": self.ultima_verificacao,
+        }

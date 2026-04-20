@@ -273,7 +273,7 @@ export default function IndicadorDetalhe() {
                 { id: "pendente",     label: "⏱ Pendente",   cor: "warning" as const },
                 { id: "nao_alcancou", label: "✗ Não alcançou", cor: "danger" as const },
               ].map((f) => {
-                const n = (det?.contadores as any)?.[f.id] as number | undefined;
+                const n = (det as any)?.contadores?.[f.id] as number | undefined;
                 return (
                   <Button key={f.id}
                     variant={filtro === f.id ? "primary" : "secondary"} size="sm"
