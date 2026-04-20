@@ -34,4 +34,4 @@ services:
       # Proxy interno do nginx (ver nginx.conf)
       ADMINISTRADOR_API_URL: "http://administrador-backend:8000"
     ports:
-      - "80:80"
+      - "86:80"
