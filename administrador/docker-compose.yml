@@ -15,6 +15,9 @@ services:
   administrador-backend:
     build: ./backend
     restart: unless-stopped
+    networks:
+      - default
+      - dokploy-network
     environment:
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?defina uma senha forte}
@@ -30,8 +33,16 @@ services:
     restart: unless-stopped
     depends_on:
       - administrador-backend
+    networks:
+      - default
+      - dokploy-network
     environment:
       # Proxy interno do nginx (ver nginx.conf)
       ADMINISTRADOR_API_URL: "http://administrador-backend:8000"
     ports:
       - "86:80"
+
+networks:
+  default:
+  dokploy-network:
+    external: true
