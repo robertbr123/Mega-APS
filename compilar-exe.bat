@@ -14,7 +14,11 @@ if errorlevel 1 (
 )
 
 :: Compila usando caminhos relativos (cd ja esta na pasta raiz do projeto)
-pyinstaller --onefile --noconsole --name MegaAPS --distpath . --workpath build\_pyinstaller --specpath build\_pyinstaller launcher.py
+if exist icone.ico (
+    pyinstaller --onefile --noconsole --name MegaAPS --icon "%~dp0icone.ico" --distpath . --workpath build\_pyinstaller --specpath build\_pyinstaller launcher.py
+) else (
+    pyinstaller --onefile --noconsole --name MegaAPS --distpath . --workpath build\_pyinstaller --specpath build\_pyinstaller launcher.py
+)
 
 if errorlevel 1 (
     echo.
