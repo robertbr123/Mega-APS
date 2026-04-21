@@ -1090,3 +1090,75 @@ def detalhar(
     }
 
 # reload
+
+
+# ============================================================
+# SISTEMA — versão e atualização automática
+# ============================================================
+
+@app.get("/sistema/versao")
+def sistema_versao() -> dict:
+    """Retorna versão instalada e, se disponível, versão nova para download."""
+    from app.licenca.cliente import VERSAO_CLIENTE
+    from app.licenca import _estado, _lock
+    with _lock:
+        versao_disponivel = _estado.versao_disponivel
+        url_download = _estado.url_download
+
+    def _parse(v: str):
+        try:
+            return tuple(int(x) for x in v.strip().split("."))
+        except Exception:
+            return (0,)
+
+    tem_update = bool(versao_disponivel) and _parse(versao_disponivel) > _parse(VERSAO_CLIENTE)
+    return {
+        "versao_atual": VERSAO_CLIENTE,
+        "versao_disponivel": versao_disponivel,
+        "url_download": url_download,
+        "tem_atualizacao": tem_update,
+    }
+
+
+@app.post("/sistema/atualizar", dependencies=[Depends(require_admin)])
+def sistema_atualizar() -> dict:
+    """Dispara o script atualizar.bat em background (apenas admin).
+    O script baixa o ZIP da nova versão, extrai, reconstrói o frontend e
+    reinicia o servidor.
+    """
+    import os
+    import subprocess
+    from pathlib import Path
+    from app.licenca.cliente import _estado, _lock
+
+    with _lock:
+        url_download = _estado.url_download
+
+    if not url_download:
+        raise HTTPException(status_code=400, detail="URL de download não configurada no servidor de licenças")
+
+    # Raiz do projeto
+    raiz = Path(__file__).resolve().parents[2]
+    bat = raiz / "atualizar.bat"
+
+    if not bat.exists():
+        raise HTTPException(status_code=500, detail="Script atualizar.bat não encontrado")
+
+    # Escreve URL em arquivo auxiliar (usado pelo bat como fallback)
+    (raiz / "update.url").write_text(url_download, encoding="utf-8")
+
+    pid_atual = str(os.getpid())
+
+    # Spawna o bat em nova janela, completamente desacoplado
+    subprocess.Popen(
+        ["cmd", "/c", "start", "\"Mega APS Updater\"", str(bat), url_download, pid_atual],
+        cwd=str(raiz),
+        shell=True,
+        creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
+    )
+
+    return {
+        "ok": True,
+        "mensagem": "Atualização iniciada. O servidor será reiniciado em instantes.",
+        "url_download": url_download,
+    }

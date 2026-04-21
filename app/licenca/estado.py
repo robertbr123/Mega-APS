@@ -25,6 +25,9 @@ class LicencaEstado:
     contato_logo_url: str = ""
     contato_nome_sistema: str = "Mega APS"
     contato_mensagem: str = ""
+    # Dados de atualização vindos do servidor administrador
+    versao_disponivel: str = ""   # versão mais recente disponível; vazia = sem atualização
+    url_download: str = ""         # URL do ZIP da nova versão (GitHub Releases)
 
     def dias_restantes(self) -> int:
         if not self.expira_em:
@@ -60,4 +63,6 @@ class LicencaEstado:
             "contato_logo_url": self.contato_logo_url,
             "contato_nome_sistema": self.contato_nome_sistema,
             "contato_mensagem": self.contato_mensagem,
+            "versao_disponivel": self.versao_disponivel,
+            "url_download": self.url_download,
         }

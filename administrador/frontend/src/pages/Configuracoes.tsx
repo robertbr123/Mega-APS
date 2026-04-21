@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
 import { api } from "@/lib/api";
-import { Save, Settings, Mail, MessageCircle, Image, Type, FileText, ExternalLink } from "lucide-react";
+import { Save, Settings, Mail, MessageCircle, Image, Type, FileText, ExternalLink, Tag, Link } from "lucide-react";
 
 export default function Configuracoes() {
   const qc = useQueryClient();
@@ -13,6 +13,8 @@ export default function Configuracoes() {
     logo_url: "",
     nome_sistema: "Mega APS",
     mensagem_trial_esgotado: "",
+    versao_disponivel: "",
+    url_download: "",
   });
   const [saved, setSaved] = useState(false);
 
@@ -144,6 +146,49 @@ export default function Configuracoes() {
               )}
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Seção de atualização de versão */}
+      <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div className="px-6 py-4 bg-slate-50 border-b border-slate-200">
+          <h2 className="font-medium text-slate-800">Atualização de versão</h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Quando preenchido, os municípios verão um aviso de nova versão disponível com botão de atualização automática.
+            Deixe em branco para não exibir nenhum aviso.
+          </p>
+        </div>
+        <div className="p-6 space-y-5">
+          <div className="space-y-1">
+            <label className="flex items-center gap-1.5 text-sm font-medium text-slate-700">
+              <Tag className="h-4 w-4 text-slate-400" /> Versão disponível
+            </label>
+            <input
+              type="text"
+              value={form.versao_disponivel}
+              onChange={e => setForm({ ...form, versao_disponivel: e.target.value })}
+              placeholder="ex: 1.1.0 — vazio = sem aviso de atualização"
+              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="flex items-center gap-1.5 text-sm font-medium text-slate-700">
+              <Link className="h-4 w-4 text-slate-400" /> URL de download (ZIP — GitHub Releases)
+            </label>
+            <input
+              type="url"
+              value={form.url_download}
+              onChange={e => setForm({ ...form, url_download: e.target.value })}
+              placeholder="https://github.com/sua-org/mega-aps/releases/download/v1.1.0/mega-aps.zip"
+              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none"
+            />
+          </div>
+          {form.versao_disponivel && (
+            <div className="bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 text-sm text-blue-800">
+              📦 Os municípios verão: <b>"Nova versão {form.versao_disponivel} disponível"</b>
+              {form.url_download ? " com botão de atualização automática." : " (sem URL de download configurada)."}
+            </div>
+          )}
         </div>
       </div>
 

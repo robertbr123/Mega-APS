@@ -36,7 +36,20 @@ TRIAL_START_PATH = Path(os.getenv("LICENSE_TRIAL_START_PATH", "./licenca.trial")
 PUBKEY_CACHE_PATH = Path(os.getenv("LICENSE_PUBKEY_PATH", "./licenca.pubkey")).resolve()
 IBGE_CACHE_PATH = Path("./licenca.ibge").resolve()  # IBGE persistido aps primeiro check bem-sucedido
 TRIAL_DURACAO_DIAS = int(os.getenv("LICENSE_TRIAL_DIAS", "30"))
-VERSAO_CLIENTE = os.getenv("MEGA_APS_VERSAO", "1.0.0")
+
+# Versão lida do arquivo versao.txt (raiz do projeto) — não usar mais .env para isso
+_VERSION_FILE = Path(__file__).resolve().parents[2] / "versao.txt"
+
+
+def _ler_versao() -> str:
+    """Lê a versão atual do arquivo versao.txt. Fallback para '1.0.0'."""
+    try:
+        return _VERSION_FILE.read_text(encoding="utf-8").strip()
+    except Exception:
+        return "1.0.0"
+
+
+VERSAO_CLIENTE = _ler_versao()
 
 
 # --- Chave pública dinâmica ---
@@ -220,6 +233,9 @@ def _aplicar_payload(payload: dict[str, Any], origem: str) -> None:
         _estado.contato_logo_url = payload.get("contato_logo_url", "") or ""
         _estado.contato_nome_sistema = payload.get("contato_nome_sistema", "Mega APS") or "Mega APS"
         _estado.contato_mensagem = payload.get("contato_mensagem", "") or ""
+        # Dados de atualização vindos do servidor administrador
+        _estado.versao_disponivel = payload.get("versao_disponivel", "") or ""
+        _estado.url_download = payload.get("url_download", "") or ""
     # Persiste IBGE em disco se válido (para usar nos próximos checks após reinicialização)
     if ibge and len(ibge) >= 6:
         try:

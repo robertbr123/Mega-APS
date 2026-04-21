@@ -248,6 +248,9 @@ def check_licenca(body: CheckIn, request: Request) -> dict:
         "contato_logo_url": cfg["logo_url"],
         "contato_nome_sistema": cfg["nome_sistema"],
         "contato_mensagem": cfg["mensagem_trial_esgotado"] if trial_esgotado else "",
+        # Atualização disponível — enviado para todos os clientes
+        "versao_disponivel": cfg["versao_disponivel"],
+        "url_download": cfg["url_download"],
     }
     return crypto.assinar_payload(payload)
 

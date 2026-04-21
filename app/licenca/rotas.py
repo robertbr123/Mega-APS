@@ -44,6 +44,7 @@ def status() -> dict:
         threading.Thread(target=verificar_agora, daemon=True, name="licenca-recheck").start()
     est = estado_atual().to_dict()
     est["setup_completo"] = _SETUP_PATH.exists()
+    est["versao_atual"] = VERSAO_CLIENTE
     return est
 
 

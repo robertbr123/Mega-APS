@@ -333,6 +333,9 @@ _CONFIG_DEFAULTS = {
         "O período de avaliação gratuita para este município já foi utilizado. "
         "Para contratar o Mega APS, entre em contato conosco."
     ),
+    # Atualização: vers\u00e3o mais recente dispon\u00edvel e URL de download (GitHub Releases)
+    "versao_disponivel": "",   # ex: "1.1.0" — vazio = sem atualiza\u00e7\u00e3o disponível
+    "url_download": "",        # ex: "https://github.com/.../releases/download/v1.1.0/mega-aps.zip"
 }
 
 
