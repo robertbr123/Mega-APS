@@ -74,8 +74,20 @@ class CheckIn(BaseModel):
     ibge: str
     install_uuid: str | None = None
     versao: str | None = None
-    cidade: str | None = None   # usado só quando precisa criar trial
+    cidade: str | None = None
     uf: str | None = None
+
+
+class CadastroIn(BaseModel):
+    ibge: str
+    install_uuid: str | None = None
+    versao: str | None = None
+    cidade: str | None = None
+    cliente_nome: str | None = None
+    email_contato: str | None = None
+    telefone: str | None = None
+    nome_secretario: str | None = None
+    responsavel_instalacao: str | None = None
 
 
 # =========================================================================
@@ -89,9 +101,45 @@ def health() -> dict:
 
 @app.get("/api/licenca/public-key")
 def public_key() -> dict:
-    """Chave pública para o cliente validar assinaturas. Embutida no Mega APS em build-time,
-    mas também servida aqui para rotação futura."""
+    """Chave pública para o cliente validar assinaturas."""
     return {"public_key_pem": crypto.public_key_pem()}
+
+
+@app.post("/api/licenca/cadastro")
+def cadastro_municipio(body: CadastroIn, request: Request) -> dict:
+    """Recebe dados de cadastro do município no primeiro acesso.
+    Atualiza a licença (trial) com as informações de contato.
+    Se o município ainda não existir, cria o trial automaticamente.
+    """
+    ip = request.client.host if request.client else None
+    lic = db.get_by_ibge(body.ibge)
+
+    if not lic:
+        lic = db.criar_trial(
+            ibge=body.ibge,
+            cidade=body.cidade or f"Município {body.ibge}",
+            uf=None,
+            install_uuid=body.install_uuid,
+        )
+
+    # Atualiza campos de contato enviados pelo município
+    campos = {}
+    if body.cliente_nome:
+        campos["cliente_nome"] = body.cliente_nome
+    if body.email_contato:
+        campos["email_contato"] = body.email_contato
+    if body.telefone:
+        campos["telefone"] = body.telefone
+    if body.nome_secretario:
+        campos["nome_secretario"] = body.nome_secretario
+    if body.responsavel_instalacao:
+        campos["responsavel_instalacao"] = body.responsavel_instalacao
+
+    if campos:
+        db.update_licenca(lic["id"], **campos)
+
+    db.registrar_check(body.ibge, body.install_uuid, body.versao, ip, "cadastro")
+    return {"ok": True}
 
 
 @app.post("/api/licenca/check")

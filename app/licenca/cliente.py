@@ -28,7 +28,7 @@ _SERVIDOR_URL_FIXO = "https://api-mega.linket.com.br"
 
 _url_env = os.getenv("LICENSE_SERVER_URL", "").rstrip("/")
 SERVIDOR_URL = _url_env if _url_env else _SERVIDOR_URL_FIXO
-INTERVALO_SEGUNDOS = int(os.getenv("LICENSE_CHECK_INTERVAL", str(24 * 3600)))
+INTERVALO_SEGUNDOS = int(os.getenv("LICENSE_CHECK_INTERVAL", str(5 * 60)))
 TOLERANCIA_OFFLINE_DIAS = int(os.getenv("LICENSE_OFFLINE_DAYS", "7"))
 CACHE_PATH = Path(os.getenv("LICENSE_CACHE_PATH", "./licenca.cache")).resolve()
 INSTALL_UUID_PATH = Path(os.getenv("LICENSE_INSTALL_PATH", "./licenca.install")).resolve()
@@ -105,6 +105,7 @@ if _cached_pk:
 
 _estado = LicencaEstado()
 _lock = threading.Lock()
+_ultima_check: datetime | None = None  # Momento da última chamada ao servidor
 
 
 def estado_atual() -> LicencaEstado:
@@ -175,7 +176,20 @@ def _carregar_cache() -> dict | None:
         return None
 
 
+def _registrar_check() -> None:
+    global _ultima_check
+    _ultima_check = datetime.now(timezone.utc)
+
+
+def segundos_desde_ultimo_check() -> float:
+    """Quantos segundos se passaram desde a última verificação com o servidor."""
+    if _ultima_check is None:
+        return float("inf")
+    return (datetime.now(timezone.utc) - _ultima_check).total_seconds()
+
+
 def _aplicar_payload(payload: dict[str, Any], origem: str) -> None:
+    _registrar_check()
     with _lock:
         _estado.ibge = payload.get("ibge", "")
         _estado.cidade = payload.get("cidade", "")
@@ -217,6 +231,7 @@ def _aplicar_trial_local() -> None:
     Conta a partir da data de início persistida em disco. Ao expirar o prazo,
     o estado fica inválido e o middleware bloqueia o sistema.
     """
+    _registrar_check()
     inicio = _trial_inicio()
     # Trial de N dias = N dias de uso inclusive hoje. Se começou em 19/04
     # com N=30, o último dia válido é 18/05 (= inicio + 29).
