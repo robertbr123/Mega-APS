@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from app.licenca.cliente import (
     SERVIDOR_URL, _get_install_uuid, VERSAO_CLIENTE,
     estado_atual, verificar_agora, segundos_desde_ultimo_check,
+    _reenviar_cadastro_pendente, _CADASTRO_PENDENTE_PATH,
 )
 from app.config import settings
 
@@ -102,8 +103,7 @@ def _marcar_setup() -> None:
 def _salvar_pendente(payload: dict) -> None:
     """Salva cadastro pendente para reenvio posterior."""
     try:
-        pendente = Path("./licenca.cadastro_pendente").resolve()
-        pendente.write_text(json.dumps(payload), encoding="utf-8")
+        _CADASTRO_PENDENTE_PATH.write_text(json.dumps(payload), encoding="utf-8")
     except Exception:
         pass
 
@@ -111,27 +111,10 @@ def _salvar_pendente(payload: dict) -> None:
 @router.post("/revalidar")
 def revalidar() -> dict:
     """Força uma nova consulta ao servidor administrador."""
-    # Tenta reenviar cadastro pendente se houver
-    _tentar_reenvio_pendente()
+    _reenviar_cadastro_pendente()
     est = verificar_agora()
     return est.to_dict()
 
 
 def _tentar_reenvio_pendente() -> None:
-    from urllib import request as urllib_req, error as urllib_err
-    pendente = Path("./licenca.cadastro_pendente").resolve()
-    if not pendente.exists():
-        return
-    try:
-        payload = json.loads(pendente.read_text(encoding="utf-8"))
-        req = urllib_req.Request(
-            f"{SERVIDOR_URL}/api/licenca/cadastro",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with urllib_req.urlopen(req, timeout=10) as resp:
-            resp.read()
-        pendente.unlink(missing_ok=True)
-    except Exception:
-        pass
+    _reenviar_cadastro_pendente()

@@ -307,15 +307,15 @@ def verificar_agora() -> LicencaEstado:
         if not payload:
             raise ValueError("Assinatura inválida")
         # Servidor respondeu com sucesso → salva cache e usa resposta
-        # (pode ser licença ativa ou trial gerenciado pelo servidor)
         _salvar_cache(data)
         _aplicar_payload(payload, "servidor")
-        # Limpa qualquer arquivo de trial local pois a licença vem do servidor
+        # Limpa trial local pois licença vem do servidor
         try:
             TRIAL_START_PATH.unlink(missing_ok=True)
-            CACHE_PATH  # já salvo acima
         except Exception:
             pass
+        # Aproveita que o servidor está online para reenviar cadastro pendente
+        _reenviar_cadastro_pendente()
 
     except (error.URLError, TimeoutError, ValueError, KeyError) as e:
         # Servidor inacessível ou resposta inválida
@@ -332,6 +332,36 @@ def verificar_agora() -> LicencaEstado:
                 _estado.erro_comunicacao = f"servidor inacessível — {str(e)[:100]}"
 
     return estado_atual()
+
+
+# --- Reenvio de cadastro pendente ---
+
+_CADASTRO_PENDENTE_PATH = Path("./licenca.cadastro_pendente").resolve()
+
+
+def _reenviar_cadastro_pendente() -> None:
+    """Se existe um cadastro salvo localmente (enviado quando admin estava fora),
+    tenta reenviar agora que o servidor está acessível. Remove o arquivo em caso
+    de sucesso ou erro permanente (4xx)."""
+    if not _CADASTRO_PENDENTE_PATH.exists():
+        return
+    try:
+        payload = json.loads(_CADASTRO_PENDENTE_PATH.read_text(encoding="utf-8"))
+        req = request.Request(
+            f"{SERVIDOR_URL}/api/licenca/cadastro",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with request.urlopen(req, timeout=10) as resp:
+            resp.read()
+        _CADASTRO_PENDENTE_PATH.unlink(missing_ok=True)
+    except error.HTTPError as e:
+        if e.code and 400 <= e.code < 500:
+            # Erro permanente (ex: 422 dados inválidos) — descarta para não ficar em loop
+            _CADASTRO_PENDENTE_PATH.unlink(missing_ok=True)
+    except Exception:
+        pass  # servidor ainda indisponível — tenta na próxima rodada
 
 
 # --- Loop de verificação periódica ---
