@@ -116,18 +116,15 @@ interface IbgeMunicipio {
 
 async function buscarMunicipioIBGE(codigo: string): Promise<IbgeMunicipio | null> {
   try {
-    // Endpoint correto: query param ?municipios= (path param retorna [] para códigos de 7 dígitos)
-    const r = await fetch(`https://servicodados.ibge.gov.br/api/v1/localidades/municipios?municipios=${codigo}`);
+    // Path param retorna o objeto do município diretamente, ou [] se não encontrado
+    const r = await fetch(`https://servicodados.ibge.gov.br/api/v1/localidades/municipios/${codigo}`);
     if (!r.ok) return null;
     const data = await r.json();
-    // API retorna array — pega o primeiro elemento
-    const d = Array.isArray(data) ? data[0] : data;
-    if (!d || !d.nome) return null;
-    const uf =
-      d?.microrregiao?.mesorregiao?.UF?.sigla ||
-      d?.municipio?.microrregiao?.mesorregiao?.UF?.sigla ||
-      "";
-    return { nome: d.nome, uf };
+    // Se retornou array vazio [], código não existe
+    if (Array.isArray(data)) return null;
+    if (!data || !data.nome) return null;
+    const uf = data?.microrregiao?.mesorregiao?.UF?.sigla || "";
+    return { nome: data.nome, uf };
   } catch {
     return null;
   }
