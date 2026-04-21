@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { Plus, Search, Edit, Trash2, Timer, CheckCircle2, AlertCircle, XCircle } from "lucide-react";
+import { Plus, Search, Edit, Trash2, Timer, CheckCircle2, AlertCircle, XCircle, Ban, RotateCcw } from "lucide-react";
 
 function statusBadge(lic: { status: string; trial: boolean; expira_em: string }) {
   const hoje = new Date().toISOString().slice(0, 10);
@@ -36,6 +36,16 @@ export default function Licencas() {
 
   const del = useMutation({
     mutationFn: (id: number) => api.excluirLicenca(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["licencas"] }),
+  });
+
+  const suspender = useMutation({
+    mutationFn: (id: number) => api.suspenderLicenca(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["licencas"] }),
+  });
+
+  const reativar = useMutation({
+    mutationFn: (id: number) => api.reativarLicenca(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["licencas"] }),
   });
 
@@ -111,6 +121,19 @@ export default function Licencas() {
                       <Link to={`/licencas/${lic.id}`} className="p-1.5 rounded hover:bg-slate-100 text-slate-600" title="Editar">
                         <Edit className="h-4 w-4" />
                       </Link>
+                      {lic.status === "ativa" ? (
+                        <button
+                          onClick={() => confirm(`Suspender licença de ${lic.cidade}? O sistema será bloqueado remotamente.`) && suspender.mutate(lic.id)}
+                          className="p-1.5 rounded hover:bg-amber-100 text-amber-600" title="Suspender (bloquear remotamente)">
+                          <Ban className="h-4 w-4" />
+                        </button>
+                      ) : lic.status === "suspensa" ? (
+                        <button
+                          onClick={() => reativar.mutate(lic.id)}
+                          className="p-1.5 rounded hover:bg-emerald-100 text-emerald-600" title="Reativar">
+                          <RotateCcw className="h-4 w-4" />
+                        </button>
+                      ) : null}
                       <button
                         onClick={() => confirm(`Excluir licença de ${lic.cidade}?`) && del.mutate(lic.id)}
                         className="p-1.5 rounded hover:bg-rose-100 text-rose-600" title="Excluir">

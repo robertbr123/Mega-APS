@@ -194,6 +194,23 @@ def excluir(lid: int, _: dict = Depends(admin_atual)) -> dict:
     return {"ok": True}
 
 
+@app.post("/api/admin/licencas/{lid}/suspender")
+def suspender(lid: int, _: dict = Depends(admin_atual)) -> dict:
+    """Suspende imediatamente a licença. Na próxima verificação do cliente
+    (até 24h, ou forçando reinício) o sistema bloqueia."""
+    if not db.get_by_id(lid):
+        raise HTTPException(404, "Licença não encontrada")
+    return db.update_licenca(lid, status="suspensa")
+
+
+@app.post("/api/admin/licencas/{lid}/reativar")
+def reativar(lid: int, _: dict = Depends(admin_atual)) -> dict:
+    """Reativa uma licença suspensa."""
+    if not db.get_by_id(lid):
+        raise HTTPException(404, "Licença não encontrada")
+    return db.update_licenca(lid, status="ativa")
+
+
 @app.get("/api/admin/metricas")
 def metricas(_: dict = Depends(admin_atual)) -> dict:
     return db.metricas()

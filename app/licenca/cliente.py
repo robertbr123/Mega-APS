@@ -18,18 +18,87 @@ from cryptography.hazmat.primitives.asymmetric import padding
 
 from app.config import settings
 from app.licenca.estado import LicencaEstado
-from app.licenca.public_key import PUBLIC_KEY_PEM
+from app.licenca.public_key import PUBLIC_KEY_PEM as _PUBLIC_KEY_FALLBACK
 
 # --- Configuração via .env ---
 
-SERVIDOR_URL = os.getenv("LICENSE_SERVER_URL", "").rstrip("/")
+# URL fixa do servidor administrador — fallback caso LICENSE_SERVER_URL não esteja no .env.
+# Dificulta o uso não autorizado do sistema sem o servidor de licenças.
+_SERVIDOR_URL_FIXO = "https://api-mega.linket.com.br"
+
+_url_env = os.getenv("LICENSE_SERVER_URL", "").rstrip("/")
+SERVIDOR_URL = _url_env if _url_env else _SERVIDOR_URL_FIXO
 INTERVALO_SEGUNDOS = int(os.getenv("LICENSE_CHECK_INTERVAL", str(24 * 3600)))
 TOLERANCIA_OFFLINE_DIAS = int(os.getenv("LICENSE_OFFLINE_DAYS", "7"))
 CACHE_PATH = Path(os.getenv("LICENSE_CACHE_PATH", "./licenca.cache")).resolve()
 INSTALL_UUID_PATH = Path(os.getenv("LICENSE_INSTALL_PATH", "./licenca.install")).resolve()
 TRIAL_START_PATH = Path(os.getenv("LICENSE_TRIAL_START_PATH", "./licenca.trial")).resolve()
+PUBKEY_CACHE_PATH = Path(os.getenv("LICENSE_PUBKEY_PATH", "./licenca.pubkey")).resolve()
 TRIAL_DURACAO_DIAS = int(os.getenv("LICENSE_TRIAL_DIAS", "30"))
 VERSAO_CLIENTE = os.getenv("MEGA_APS_VERSAO", "1.0.0")
+
+
+# --- Chave pública dinâmica ---
+
+_pubkey_lock = threading.Lock()
+_pubkey_pem: str = _PUBLIC_KEY_FALLBACK  # inicia com a hardcoded, atualiza ao conectar
+
+
+def _carregar_pubkey_cache() -> str | None:
+    """Lê a chave pública salva em disco (buscada do servidor anteriormente)."""
+    try:
+        if PUBKEY_CACHE_PATH.exists():
+            return PUBKEY_CACHE_PATH.read_text(encoding="utf-8").strip()
+    except Exception:
+        pass
+    return None
+
+
+def _salvar_pubkey_cache(pem: str) -> None:
+    try:
+        PUBKEY_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        PUBKEY_CACHE_PATH.write_text(pem, encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _buscar_pubkey_servidor() -> str | None:
+    """Busca a chave pública do servidor. Retorna None se indisponível."""
+    try:
+        req_pk = request.Request(
+            f"{SERVIDOR_URL}/api/licenca/public-key",
+            headers={"Accept": "application/json"},
+        )
+        with request.urlopen(req_pk, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        pem = data.get("public_key_pem", "").strip()
+        if pem.startswith("-----BEGIN PUBLIC KEY-----"):
+            return pem
+    except Exception:
+        pass
+    return None
+
+
+def _obter_pubkey() -> str:
+    """Retorna a chave pública ativa: memória > cache disco > fallback hardcoded."""
+    with _pubkey_lock:
+        return _pubkey_pem
+
+
+def _atualizar_pubkey() -> None:
+    """Tenta buscar a chave pública do servidor e atualiza memória + disco."""
+    global _pubkey_pem
+    pem = _buscar_pubkey_servidor()
+    if pem:
+        with _pubkey_lock:
+            _pubkey_pem = pem
+        _salvar_pubkey_cache(pem)
+
+
+# Inicializa: tenta carregar do cache de disco (da última execução online)
+_cached_pk = _carregar_pubkey_cache()
+if _cached_pk:
+    _pubkey_pem = _cached_pk
 
 
 # --- Estado global ---
@@ -62,7 +131,7 @@ def _get_install_uuid() -> str:
 
 def _verificar_assinatura(payload_b64: str, assinatura_b64: str) -> dict | None:
     try:
-        pub = serialization.load_pem_public_key(PUBLIC_KEY_PEM.encode("utf-8"))
+        pub = serialization.load_pem_public_key(_obter_pubkey().encode("utf-8"))
         payload_bytes = base64.b64decode(payload_b64)
         assinatura = base64.b64decode(assinatura_b64)
         pub.verify(  # type: ignore[attr-defined]
@@ -177,23 +246,26 @@ def _aplicar_trial_local() -> None:
 
 
 def _url_configurada() -> bool:
-    """Retorna False quando a URL está vazia ou é o placeholder do .env.example."""
+    """Sempre True pois há URL fixa hardcoded como fallback.
+    Retorna False apenas se a URL final contiver placeholder de exemplo."""
     if not SERVIDOR_URL:
         return False
-    placeholders = ("seudominio.com.br", "example.com", "localhost")
+    placeholders = ("seudominio.com.br", "example.com")
     return not any(p in SERVIDOR_URL for p in placeholders)
 
 
 def verificar_agora() -> LicencaEstado:
     """Chama o servidor administrador e atualiza o estado.
 
-    Fallbacks em cascata:
-     1. URL não configurada (vazia/placeholder) → trial local
-     2. Servidor acessível → valida resposta assinada
-     3. Servidor inacessível + cache válido → usa cache
-     4. Servidor inacessível + sem cache → trial local (primeira vez)
+    Fluxo em cascata:
+     1. Servidor configurado e acessível → usa licença retornada (pode ser ativa ou trial-servidor)
+     2. Servidor inacessível + cache válido → usa cache
+     3. Servidor inacessível + sem cache → trial local (conta dias a partir de licenca.trial)
+     4. Trial local expirado → estado inválido (middleware bloqueia)
+     5. URL não configurada → trial local direto
     """
     if not _url_configurada():
+        # Sem servidor configurado: trial local desde o primeiro uso
         _aplicar_trial_local()
         return estado_atual()
 
@@ -202,7 +274,7 @@ def verificar_agora() -> LicencaEstado:
         "install_uuid": _get_install_uuid(),
         "versao": VERSAO_CLIENTE,
         "cidade": settings.municipio_nome,
-        "uf": "",  # opcional — servidor aceita sem UF
+        "uf": "",
     }).encode("utf-8")
 
     req = request.Request(
@@ -214,21 +286,32 @@ def verificar_agora() -> LicencaEstado:
     try:
         with request.urlopen(req, timeout=10) as resp:
             data = json.loads(resp.read().decode("utf-8"))
+        # Atualiza a chave pública em memória/disco (rotação automática)
+        _atualizar_pubkey()
         payload = _verificar_assinatura(data["payload_b64"], data["assinatura_b64"])
         if not payload:
             raise ValueError("Assinatura inválida")
+        # Servidor respondeu com sucesso → salva cache e usa resposta
+        # (pode ser licença ativa ou trial gerenciado pelo servidor)
         _salvar_cache(data)
         _aplicar_payload(payload, "servidor")
+        # Limpa qualquer arquivo de trial local pois a licença vem do servidor
+        try:
+            TRIAL_START_PATH.unlink(missing_ok=True)
+            CACHE_PATH  # já salvo acima
+        except Exception:
+            pass
+
     except (error.URLError, TimeoutError, ValueError, KeyError) as e:
-        # Tenta cache
+        # Servidor inacessível ou resposta inválida
+        # → tenta cache antes de cair em trial local
         cached = _carregar_cache()
         if cached:
             _aplicar_payload(cached, "cache")
             with _lock:
                 _estado.erro_comunicacao = f"offline — usando cache ({str(e)[:80]})"
         else:
-            # Sem cache e sem conexão → primeira execução em modo offline.
-            # Aplica trial local mas mantém aviso visível.
+            # Sem cache: entra em trial local (ou bloqueia se expirado)
             _aplicar_trial_local()
             with _lock:
                 _estado.erro_comunicacao = f"servidor inacessível — {str(e)[:100]}"

@@ -87,4 +87,8 @@ export const api = {
     req<Licenca>(`/admin/licencas/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   excluirLicenca: (id: number) =>
     req<{ ok: boolean }>(`/admin/licencas/${id}`, { method: "DELETE" }),
+  suspenderLicenca: (id: number) =>
+    req<Licenca>(`/admin/licencas/${id}/suspender`, { method: "POST" }),
+  reativarLicenca: (id: number) =>
+    req<Licenca>(`/admin/licencas/${id}/reativar`, { method: "POST" }),
 };
