@@ -24,6 +24,7 @@ import Usuarios from "./pages/Usuarios";
 import Perfis from "./pages/Perfis";
 import BemVindo from "./pages/BemVindo";
 import LicencaBloqueada from "./pages/LicencaBloqueada";
+import TrialEsgotado from "./pages/TrialEsgotado";
 import Login from "./pages/Login";
 import PrimeiroAcesso from "./pages/PrimeiroAcesso";
 import { useQuery } from "@tanstack/react-query";
@@ -44,7 +45,10 @@ function LicencaGuard({ children }: { children: JSX.Element }) {
     queryFn: async () => (await fetch("/api/licenca/status")).json(),
     refetchInterval: 2 * 60_000,
   });
-  if (data && data.valido === false) return <LicencaBloqueada />;
+  if (data && data.valido === false) {
+    if (data.status === "trial_esgotado") return <TrialEsgotado />;
+    return <LicencaBloqueada />;
+  }
   return children;
 }
 

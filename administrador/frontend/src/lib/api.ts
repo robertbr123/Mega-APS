@@ -94,4 +94,7 @@ export const api = {
     req<Licenca>(`/admin/licencas/${id}/suspender`, { method: "POST" }),
   reativarLicenca: (id: number) =>
     req<Licenca>(`/admin/licencas/${id}/reativar`, { method: "POST" }),
+  obterConfig: () => req<Record<string, string>>("/admin/config"),
+  salvarConfig: (data: Record<string, string>) =>
+    req<Record<string, string>>("/admin/config", { method: "PUT", body: JSON.stringify(data) }),
 };

@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
-import { Home, Key, LogOut, ShieldCheck } from "lucide-react";
+import { Home, Key, LogOut, ShieldCheck, Settings } from "lucide-react";
 
 export default function Layout() {
   const nav = useNavigate();
@@ -27,6 +27,11 @@ export default function Layout() {
             `flex items-center gap-2 px-3 py-2 rounded hover:bg-slate-800 ${isActive ? "bg-slate-800 text-white" : "text-slate-300"}`
           }>
             <Key className="h-4 w-4" /> Licenças
+          </NavLink>
+          <NavLink to="/configuracoes" className={({ isActive }) =>
+            `flex items-center gap-2 px-3 py-2 rounded hover:bg-slate-800 ${isActive ? "bg-slate-800 text-white" : "text-slate-300"}`
+          }>
+            <Settings className="h-4 w-4" /> Configurações
           </NavLink>
         </nav>
         <button

@@ -214,6 +214,12 @@ def _aplicar_payload(payload: dict[str, Any], origem: str) -> None:
         _estado.motivo = payload.get("motivo", "")
         _estado.erro_comunicacao = ""
         _estado.ultima_verificacao = f"{datetime.now(timezone.utc).isoformat()} ({origem})"
+        # Dados de contato vindos do servidor administrador
+        _estado.contato_email = payload.get("contato_email", "") or ""
+        _estado.contato_whatsapp = payload.get("contato_whatsapp", "") or ""
+        _estado.contato_logo_url = payload.get("contato_logo_url", "") or ""
+        _estado.contato_nome_sistema = payload.get("contato_nome_sistema", "Mega APS") or "Mega APS"
+        _estado.contato_mensagem = payload.get("contato_mensagem", "") or ""
     # Persiste IBGE em disco se válido (para usar nos próximos checks após reinicialização)
     if ibge and len(ibge) >= 6:
         try:

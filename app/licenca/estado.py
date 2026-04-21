@@ -12,13 +12,19 @@ class LicencaEstado:
     uf: str = ""
     cliente: str = ""
     valido: bool = False
-    status: str = "desconhecido"   # ativa | suspensa | expirada
+    status: str = "desconhecido"   # ativa | suspensa | expirada | trial_esgotado
     trial: bool = False
     expira_em: str = ""            # YYYY-MM-DD
     modulos: list[str] = field(default_factory=list)
     motivo: str = ""
     erro_comunicacao: str = ""
     ultima_verificacao: str = ""   # ISO
+    # Dados de contato vindos do servidor administrador
+    contato_email: str = ""
+    contato_whatsapp: str = ""
+    contato_logo_url: str = ""
+    contato_nome_sistema: str = "Mega APS"
+    contato_mensagem: str = ""
 
     def dias_restantes(self) -> int:
         if not self.expira_em:
@@ -49,4 +55,9 @@ class LicencaEstado:
             "dias_restantes": self.dias_restantes(),
             "expirando_em_breve": self.expirando_em_breve(),
             "ultima_verificacao": self.ultima_verificacao,
+            "contato_email": self.contato_email,
+            "contato_whatsapp": self.contato_whatsapp,
+            "contato_logo_url": self.contato_logo_url,
+            "contato_nome_sistema": self.contato_nome_sistema,
+            "contato_mensagem": self.contato_mensagem,
         }

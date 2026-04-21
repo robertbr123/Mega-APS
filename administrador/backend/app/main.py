@@ -202,8 +202,32 @@ def check_licenca(body: CheckIn, request: Request) -> dict:
     suspensa = lic["status"] != "ativa"
     valido = not (expirada or suspensa)
 
-    resultado = "valida" if valido else ("suspensa" if suspensa else "expirada")
+    # Trial esgotado: licença trial que expirou ou foi suspensa (muícipípio não pode reinstalar
+    # e ganhar novo trial — precisa contratar)
+    trial_esgotado = lic["trial"] and not valido
+    if trial_esgotado:
+        status_payload = "trial_esgotado"
+    elif suspensa:
+        status_payload = "suspensa"
+    elif expirada:
+        status_payload = "expirada"
+    else:
+        status_payload = lic["status"]
+
+    if trial_esgotado:
+        motivo = "Período de avaliação gratuita já utilizado"
+    elif suspensa:
+        motivo = "Licença suspensa"
+    elif expirada:
+        motivo = "Licença expirada"
+    else:
+        motivo = ""
+
+    resultado = "valida" if valido else ("trial_esgotado" if trial_esgotado else ("suspensa" if suspensa else "expirada"))
     db.registrar_check(body.ibge, body.install_uuid, body.versao, ip, resultado)
+
+    # Inclui dados de contato no payload para o cliente exibir na tela de bloqueio
+    cfg = db.get_config()
 
     # Monta payload assinado
     payload = {
@@ -212,13 +236,18 @@ def check_licenca(body: CheckIn, request: Request) -> dict:
         "uf": lic.get("uf"),
         "cliente": lic["cliente_nome"],
         "valido": valido,
-        "status": lic["status"],
+        "status": status_payload,
         "trial": lic["trial"],
         "expira_em": lic["expira_em"],
         "modulos": lic["modulos"],
-        "motivo": "" if valido else ("Licença suspensa" if suspensa else "Licença expirada"),
+        "motivo": motivo,
         "emitida_em": datetime.now(timezone.utc).isoformat(),
-        "proximo_check_em": 24 * 3600,   # em segundos
+        "proximo_check_em": 24 * 3600,
+        "contato_email": cfg["email_contato"],
+        "contato_whatsapp": cfg["whatsapp"],
+        "contato_logo_url": cfg["logo_url"],
+        "contato_nome_sistema": cfg["nome_sistema"],
+        "contato_mensagem": cfg["mensagem_trial_esgotado"] if trial_esgotado else "",
     }
     return crypto.assinar_payload(payload)
 
@@ -303,3 +332,39 @@ def reativar(lid: int, _: dict = Depends(admin_atual)) -> dict:
 @app.get("/api/admin/metricas")
 def metricas(_: dict = Depends(admin_atual)) -> dict:
     return db.metricas()
+
+
+# =========================================================================
+# CONFIGURAÇÕES DO SISTEMA (admin)
+# =========================================================================
+
+class ConfigIn(BaseModel):
+    email_contato: str | None = None
+    whatsapp: str | None = None
+    logo_url: str | None = None
+    nome_sistema: str | None = None
+    mensagem_trial_esgotado: str | None = None
+
+
+@app.get("/api/config")
+def config_publico() -> dict:
+    """Retorna configurações públicas (sem auth) — usadas pelo Mega APS cliente."""
+    cfg = db.get_config()
+    return {
+        "email_contato": cfg["email_contato"],
+        "whatsapp": cfg["whatsapp"],
+        "logo_url": cfg["logo_url"],
+        "nome_sistema": cfg["nome_sistema"],
+        "mensagem_trial_esgotado": cfg["mensagem_trial_esgotado"],
+    }
+
+
+@app.get("/api/admin/config")
+def config_obter(_: dict = Depends(admin_atual)) -> dict:
+    return db.get_config()
+
+
+@app.put("/api/admin/config")
+def config_salvar(body: ConfigIn, _: dict = Depends(admin_atual)) -> dict:
+    dados = body.model_dump(exclude_none=True)
+    return db.set_config(dados)

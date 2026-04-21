@@ -64,6 +64,12 @@ CREATE TABLE IF NOT EXISTS chaves_rsa (
     public_pem TEXT NOT NULL,
     criada_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Configurações globais do sistema administrador (email, whatsapp, logo, etc.)
+CREATE TABLE IF NOT EXISTS sistema_config (
+    chave TEXT PRIMARY KEY,
+    valor TEXT NOT NULL
+);
 """
 
 
@@ -314,3 +320,38 @@ def _normalizar(row: dict | None) -> dict:
         try: d["modulos"] = json.loads(d["modulos"])
         except Exception: d["modulos"] = []
     return d
+
+
+# --- Configurações do sistema ---
+
+_CONFIG_DEFAULTS = {
+    "email_contato": "",
+    "whatsapp": "",
+    "logo_url": "",
+    "nome_sistema": "Mega APS",
+    "mensagem_trial_esgotado": (
+        "O período de avaliação gratuita para este município já foi utilizado. "
+        "Para contratar o Mega APS, entre em contato conosco."
+    ),
+}
+
+
+def get_config() -> dict:
+    with _conn() as con:
+        rows = con.execute("SELECT chave, valor FROM sistema_config").fetchall()
+    dados = dict(_CONFIG_DEFAULTS)
+    dados.update({r["chave"]: r["valor"] for r in rows})
+    return dados
+
+
+def set_config(campos: dict) -> dict:
+    permitidas = set(_CONFIG_DEFAULTS.keys())
+    with _conn() as con:
+        for k, v in campos.items():
+            if k in permitidas:
+                con.execute(
+                    "INSERT INTO sistema_config (chave, valor) VALUES (%s, %s) "
+                    "ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor",
+                    (k, str(v)),
+                )
+    return get_config()

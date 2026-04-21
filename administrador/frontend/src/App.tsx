@@ -4,6 +4,7 @@ import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Licencas from "./pages/Licencas";
 import LicencaForm from "./pages/LicencaForm";
+import Configuracoes from "./pages/Configuracoes";
 import { getToken } from "./lib/api";
 
 function Guard({ children }: { children: JSX.Element }) {
@@ -20,6 +21,7 @@ export default function App() {
         <Route path="licencas" element={<Licencas />} />
         <Route path="licencas/novo" element={<LicencaForm />} />
         <Route path="licencas/:id" element={<LicencaForm />} />
+        <Route path="configuracoes" element={<Configuracoes />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
