@@ -20,6 +20,9 @@ _SETUP_PATH = Path("./licenca.setup").resolve()
 
 
 class CadastroIn(BaseModel):
+    ibge: str
+    cidade: str
+    uf: str | None = None
     cliente_nome: str
     email_contato: str
     telefone: str | None = None
@@ -56,10 +59,11 @@ def registrar(body: CadastroIn) -> dict:
     from urllib import request as urllib_req, error as urllib_err
 
     payload = {
-        "ibge": settings.municipio_ibge,
+        "ibge": body.ibge or settings.municipio_ibge,
         "install_uuid": _get_install_uuid(),
         "versao": VERSAO_CLIENTE,
-        "cidade": settings.municipio_nome,
+        "cidade": body.cidade or settings.municipio_nome,
+        "uf": body.uf,
         "cliente_nome": body.cliente_nome,
         "email_contato": body.email_contato,
         "telefone": body.telefone,
