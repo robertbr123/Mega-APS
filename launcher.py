@@ -376,7 +376,11 @@ def main() -> None:
     with open(PID_FILE, "w", encoding="utf-8") as f:
         f.write(f"api={proc_api.pid}\nfrontend={proc_front.pid}\n")
 
-    time.sleep(4)
+    # Aguarda frontend subir (max 30s)
+    for _ in range(30):
+        if _porta_em_uso(5173):
+            break
+        time.sleep(1)
     webbrowser.open("http://localhost:5173")
     _log("Navegador aberto. Sistema pronto.")
 
@@ -471,8 +475,15 @@ def main():
     with open(PID_FILE, "w", encoding="utf-8") as f:
         f.write(f"api={proc_api.pid}\nfrontend={proc_front.pid}\n")
 
-    # Abre navegador após frontend subir
-    time.sleep(4)
+    # Aguarda frontend subir (max 30s)
+    for _ in range(30):
+        try:
+            result = subprocess.run(["netstat","-ano"], capture_output=True, text=True, creationflags=CREATE_NO_WINDOW)
+            if ":5173 " in result.stdout and "LISTENING" in result.stdout:
+                break
+        except Exception:
+            pass
+        time.sleep(1)
     webbrowser.open("http://localhost:5173")
 
 

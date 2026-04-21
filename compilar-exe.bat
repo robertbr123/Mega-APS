@@ -13,16 +13,8 @@ if errorlevel 1 (
     python -m pip install pyinstaller --quiet
 )
 
-:: Compila — onefile, sem console, sem janela
-:: --add-data nao e necessario pois o exe apenas spawna subprocessos
-pyinstaller ^
-    --onefile ^
-    --noconsole ^
-    --name "MegaAPS" ^
-    --distpath "%~dp0" ^
-    --workpath "%~dp0build\_pyinstaller" ^
-    --specpath "%~dp0build\_pyinstaller" ^
-    "%~dp0launcher.py"
+:: Compila usando caminhos relativos (cd ja esta na pasta raiz do projeto)
+pyinstaller --onefile --noconsole --name MegaAPS --distpath . --workpath build\_pyinstaller --specpath build\_pyinstaller launcher.py
 
 if errorlevel 1 (
     echo.
@@ -32,7 +24,7 @@ if errorlevel 1 (
 )
 
 :: Limpa arquivos temporarios do PyInstaller
-if exist "%~dp0build\_pyinstaller" rmdir /s /q "%~dp0build\_pyinstaller" >nul 2>&1
+if exist build\_pyinstaller rmdir /s /q build\_pyinstaller >nul 2>&1
 
 echo.
 echo  ============================================
