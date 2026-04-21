@@ -14,6 +14,7 @@ from app.licenca.cliente import (
     IBGE_CACHE_PATH, _estado, _lock,
 )
 from app.config import settings
+from app import config_store
 
 router = APIRouter(prefix="/licenca", tags=["licenca"])
 
@@ -102,6 +103,12 @@ def registrar(body: CadastroIn) -> dict:
             _estado.ibge = ibge_real
             _estado.cidade = body.cidade or _estado.cidade
             _estado.uf = body.uf or _estado.uf
+        # Persiste no config_store para aparecer na tela de Configurações
+        config_store.set_("municipio.ibge", ibge_real)
+        if body.cidade:
+            config_store.set_("municipio.nome", body.cidade)
+        if body.uf:
+            config_store.set_("municipio.uf", body.uf)
     # Força revalidação com o IBGE correto
     verificar_agora()
     return {"ok": True}

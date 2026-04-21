@@ -49,6 +49,9 @@ app.add_middleware(LicencaMiddleware)
 @app.on_event("startup")
 def _iniciar_licenca() -> None:
     iniciar_verificacao_periodica()
+    # Pré-aquece o cache de indicadores em background (15s delay)
+    from app.indicadores.warmup import iniciar as _warmup
+    _warmup()
 
 app.include_router(auth_router)
 app.include_router(licenca_router)
@@ -321,6 +324,109 @@ def mvs_status() -> dict:
     return mvs.status()
 
 
+# ============ Cache de indicadores ============
+@app.get("/admin/indicadores/cache", dependencies=[Depends(require_admin)])
+def ind_cache_status() -> dict:
+    """Lista entradas do cache de 24h dos indicadores."""
+    from app.indicadores import cache_disk as _cd_local
+    return {"entradas": _cd_local.status()}
+
+
+@app.get("/admin/indicadores/cache/warmup-status", dependencies=[Depends(require_admin)])
+def ind_cache_warmup_status() -> dict:
+    """Retorna status do cache + dispara warmup manual se necessário."""
+    from app.indicadores import cache_disk as _cd_local
+    from app.indicadores.warmup import _periodo_atual, _calcular_periodo
+    import threading as _thr
+    ano, q = _periodo_atual()
+    lista_key = f"isf_lista:{ano}:{q}"
+    pronto = _cd_local.get(lista_key) is not None
+    return {
+        "periodo_atual": f"{ano}/Q{q}",
+        "cache_pronto": pronto,
+        "entradas": len(_cd_local.status()),
+    }
+
+
+@app.post("/admin/indicadores/cache/aquecer", dependencies=[Depends(require_admin)])
+def ind_cache_aquecer(forcar: bool = False) -> dict:
+    """Dispara pré-aquecimento manual (executa em background)."""
+    from app.indicadores.warmup import _periodo_atual, _calcular_periodo
+    import threading as _thr
+    ano, q = _periodo_atual()
+    def _run():
+        _calcular_periodo(ano, q, forcar=forcar)
+    _thr.Thread(target=_run, daemon=True, name="warmup-manual").start()
+    return {"ok": True, "periodo": f"{ano}/Q{q}", "forcar": forcar}
+
+
+@app.post("/admin/indicadores/cache/invalidar", dependencies=[Depends(require_admin)])
+def ind_cache_invalidar(ano: int | None = None, quadrimestre: int | None = None) -> dict:
+    """Invalida cache. Se ano+quadrimestre fornecidos, invalida só aquele período."""
+    from app.indicadores import cache_disk as _cd_local
+    if ano and quadrimestre:
+        chaves = _cd_local.chaves_periodo(ano, quadrimestre)
+        for c in chaves:
+            _cd_local.invalidar(c)
+        # Limpa também memória
+        for k in list(_CACHE.keys()):
+            if k.endswith(f":{ano}:{quadrimestre}"):
+                _CACHE.pop(k, None)
+        return {"ok": True, "invalidadas": chaves}
+    _cd_local.invalidar()  # tudo
+    _CACHE.clear()
+    return {"ok": True, "invalidadas": "todas"}
+
+
+@app.post("/admin/indicadores/cache/recalcular", dependencies=[Depends(require_admin)])
+def ind_cache_recalcular(ano: int, quadrimestre: int) -> dict:
+    """Invalida e recalcula todos os detalhes + lista ISF para o período."""
+    import threading as _thr
+    from app.indicadores import cache_disk as _cd_local
+
+    # Invalida primeiro
+    for c in _cd_local.chaves_periodo(ano, quadrimestre):
+        _cd_local.invalidar(c)
+    _cd_local.invalidar(f"isf_lista:{ano}:{quadrimestre}")
+    for k in list(_CACHE.keys()):
+        if k.endswith(f":{ano}:{quadrimestre}"):
+            _CACHE.pop(k, None)
+
+    erros: list[str] = []
+    # Recalcula detalhe de cada indicador que suporta
+    for codigo, cls in INDICADORES.items():
+        if not hasattr(cls, "detalhar"):
+            continue
+        try:
+            linhas = cls(ano, quadrimestre).detalhar() or []
+            key = f"detalhe:{codigo}:{ano}:{quadrimestre}"
+            _cd_local.set_(key, linhas)
+            _CACHE[key] = (time(), linhas)
+        except Exception as e:
+            erros.append(f"{codigo}: {e}")
+
+    # Recalcula lista ISF
+    try:
+        listar.__wrapped__(ano, quadrimestre, {"role": "admin", "sub": "__recalculo__"})
+    except Exception:
+        # Chama diretamente
+        resultados = []
+        for codigo, cls in INDICADORES.items():
+            try:
+                r = cls(ano, quadrimestre).calcular().to_dict()
+                r["nota"] = _nota_previne(r.get("valor", 0), r.get("meta", 0), r.get("invertido", False))
+                resultados.append(r)
+            except Exception as e:
+                resultados.append({"codigo": codigo, "erro": str(e)})
+        notas = [r["nota"] for r in resultados if "nota" in r]
+        isf_final = round(sum(notas) / len(notas), 2) if notas else 0.0
+        lista = {"ano": ano, "quadrimestre": quadrimestre, "indicadores": resultados,
+                 "isf_final": isf_final, "qt_indicadores": len(notas), "escopo": None}
+        _cd_local.set_(f"isf_lista:{ano}:{quadrimestre}", lista)
+
+    return {"ok": True, "periodo": f"{ano}/Q{quadrimestre}", "erros": erros}
+
+
 @app.post("/admin/mvs/criar", dependencies=[Depends(require_admin)])
 def mvs_criar() -> dict:
     try:
@@ -383,22 +489,33 @@ def obter_por_codigo(
 
 from functools import lru_cache
 from time import time
+from app.indicadores import cache_disk as _cd
 
-# Cache simples (TTL 5 min) para evitar recomputar o detalhe inteiro a cada página/filtro.
+# Cache 5min em memória (sessão atual) para evitar recomputar entre paginações.
+# O cache de 24h em disco (cache_disk) é a camada principal.
 _CACHE: dict[str, tuple[float, list]] = {}
-_CACHE_TTL = 300.0
+_CACHE_TTL_MEM = 300.0
 
 
 def _detalhe_cached(codigo: str, ano: int, q: int) -> list[dict]:
-    key = f"{codigo}:{ano}:{q}"
+    """Detalhe com 2 camadas: memória (5 min) → disco (24 h) → banco."""
+    key = f"detalhe:{codigo.upper()}:{ano}:{q}"
     now = time()
+    # 1) Memória
     hit = _CACHE.get(key)
-    if hit and now - hit[0] < _CACHE_TTL:
+    if hit and now - hit[0] < _CACHE_TTL_MEM:
         return hit[1]
+    # 2) Disco (24 h)
+    cached = _cd.get(key)
+    if cached is not None:
+        _CACHE[key] = (now, cached)
+        return cached
+    # 3) Banco
     cls = INDICADORES.get(codigo.upper())
     if not cls or not hasattr(cls, "detalhar"):
         return []
     linhas = cls(ano, q).detalhar() or []
+    _cd.set_(key, linhas)
     _CACHE[key] = (now, linhas)
     return linhas
 
@@ -677,6 +794,14 @@ def _nota_previne(valor: float, meta: float, invertido: bool = False) -> float:
 
 @app.get("/indicadores/isf/{ano}/{quadrimestre}")
 def listar(ano: int, quadrimestre: int, user: dict = Depends(current_user)) -> dict:
+    scope = user_scope(user)
+    # Cache de 24h só para consultas sem escopo (dados do município inteiro)
+    cache_key = f"isf_lista:{ano}:{quadrimestre}"
+    if not scope:
+        cached = _cd.get(cache_key)
+        if cached is not None:
+            return cached
+
     resultados = []
     for codigo, cls in INDICADORES.items():
         try:
@@ -687,9 +812,12 @@ def listar(ano: int, quadrimestre: int, user: dict = Depends(current_user)) -> d
             resultados.append({"codigo": codigo, "erro": str(e)})
     notas = [r["nota"] for r in resultados if "nota" in r]
     isf_final = round(sum(notas) / len(notas), 2) if notas else 0.0
-    return {"ano": ano, "quadrimestre": quadrimestre, "indicadores": resultados,
-            "isf_final": isf_final, "qt_indicadores": len(notas),
-            "escopo": user_scope(user)}
+    resultado = {"ano": ano, "quadrimestre": quadrimestre, "indicadores": resultados,
+                 "isf_final": isf_final, "qt_indicadores": len(notas),
+                 "escopo": scope}
+    if not scope:
+        _cd.set_(cache_key, resultado)
+    return resultado
 
 
 @app.get("/indicadores/isf/{ano}/{quadrimestre}/{codigo}")
