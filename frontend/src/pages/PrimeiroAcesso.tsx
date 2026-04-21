@@ -1,22 +1,30 @@
-import { useState, useEffect, useRef } from "react";
+﻿import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ClipboardCheck, Loader2, AlertCircle, CheckCircle2, MapPin, Shield, Wifi, Server, Unlock } from "lucide-react";
+import { ClipboardCheck, Loader2, AlertCircle, CheckCircle2, MapPin, Shield, Wifi, Server, Unlock, Search } from "lucide-react";
 
-const UFS = [
-  "AC","AL","AM","AP","BA","CE","DF","ES","GO","MA","MG","MS","MT",
-  "PA","PB","PE","PI","PR","RJ","RN","RO","RR","RS","SC","SE","SP","TO",
-];
-
-// Fases exibidas na tela de ativação
+// Fases exibidas na tela de ativaÃ§Ã£o
 const FASES = [
-  { icon: Wifi,   texto: "Conectando ao servidor Mega APS…" },
-  { icon: Server, texto: "Registrando instalação no servidor…" },
-  { icon: Shield, texto: "Criando licença de avaliação (30 dias)…" },
-  { icon: Unlock, texto: "Validando e liberando acesso…" },
+  { icon: Wifi,   texto: "Conectando ao servidor Mega APSâ€¦" },
+  { icon: Server, texto: "Registrando instalaÃ§Ã£o no servidorâ€¦" },
+  { icon: Shield, texto: "Criando licenÃ§a de avaliaÃ§Ã£o (30 dias)â€¦" },
+  { icon: Unlock, texto: "Validando e liberando acessoâ€¦" },
 ];
 
-// Tela animada enquanto aguarda o servidor liberar a licença
+// ----------------------------------------------------------------
+// MÃ¡scara de telefone: (XX) XXXXX-XXXX ou (XX) XXXX-XXXX
+// ----------------------------------------------------------------
+function mascaraTelefone(valor: string): string {
+  const nums = valor.replace(/\D/g, "").slice(0, 11);
+  if (nums.length <= 2) return nums.length ? `(${nums}` : "";
+  if (nums.length <= 6) return `(${nums.slice(0,2)}) ${nums.slice(2)}`;
+  if (nums.length <= 10) return `(${nums.slice(0,2)}) ${nums.slice(2,6)}-${nums.slice(6)}`;
+  return `(${nums.slice(0,2)}) ${nums.slice(2,7)}-${nums.slice(7)}`;
+}
+
+// ----------------------------------------------------------------
+// Tela de ativaÃ§Ã£o animada
+// ----------------------------------------------------------------
 function TelaAtivacao({ cidade, onAtivado }: { cidade: string; onAtivado: () => void }) {
   const [faseIdx, setFaseIdx] = useState(0);
   const [ok, setOk] = useState(false);
@@ -25,7 +33,6 @@ function TelaAtivacao({ cidade, onAtivado }: { cidade: string; onAtivado: () => 
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const faseTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Avança frase a cada 2.5s (independente da resposta)
   useEffect(() => {
     faseTimerRef.current = setInterval(() => {
       setFaseIdx(i => Math.min(i + 1, FASES.length - 1));
@@ -33,7 +40,6 @@ function TelaAtivacao({ cidade, onAtivado }: { cidade: string; onAtivado: () => 
     return () => { if (faseTimerRef.current) clearInterval(faseTimerRef.current); };
   }, []);
 
-  // Polling a cada 4s — aguarda valido: true
   useEffect(() => {
     const verificar = async () => {
       try {
@@ -47,21 +53,15 @@ function TelaAtivacao({ cidade, onAtivado }: { cidade: string; onAtivado: () => 
           setFaseIdx(FASES.length - 1);
           setTimeout(onAtivado, 1800);
         }
-      } catch {
-        // ignora erros de rede, continua tentando
-      }
+      } catch { /* ignora */ }
     };
-
-    verificar(); // primeira tentativa imediata
+    verificar();
     intervalRef.current = setInterval(verificar, 4000);
     return () => { if (intervalRef.current) clearInterval(intervalRef.current); };
   }, [onAtivado]);
 
-  // Após 90s sem ativar, mostra opção de continuar mesmo assim
   useEffect(() => {
-    if (tentativas > 22) {
-      setErro("O servidor demorou mais que o esperado. Você pode continuar — a licença será ativada em segundo plano.");
-    }
+    if (tentativas > 22) setErro("O servidor demorou mais que o esperado. VocÃª pode continuar â€” a licenÃ§a serÃ¡ ativada em segundo plano.");
   }, [tentativas]);
 
   const fase = FASES[faseIdx];
@@ -70,65 +70,31 @@ function TelaAtivacao({ cidade, onAtivado }: { cidade: string; onAtivado: () => 
   return (
     <div className="min-h-screen bg-gradient-to-br from-brand-900 via-brand-800 to-slate-900 flex items-center justify-center p-4">
       <div className="text-center max-w-sm w-full">
-
-        {/* Ícone central animado */}
         <div className="relative inline-flex items-center justify-center mb-8">
           <div className={`absolute h-32 w-32 rounded-full border-2 ${ok ? "border-emerald-400" : "border-brand-400"} opacity-20 animate-ping`} />
           <div className={`absolute h-24 w-24 rounded-full border ${ok ? "border-emerald-400" : "border-brand-300"} opacity-30 animate-pulse`} />
           <div className={`relative h-20 w-20 rounded-2xl flex items-center justify-center shadow-2xl transition-colors duration-700 ${ok ? "bg-emerald-500" : "bg-brand-600"}`}>
-            {ok
-              ? <CheckCircle2 className="h-10 w-10 text-white" />
-              : <Icone className="h-10 w-10 text-white" />
-            }
+            {ok ? <CheckCircle2 className="h-10 w-10 text-white" /> : <Icone className="h-10 w-10 text-white" />}
           </div>
         </div>
-
-        {/* Título */}
-        <h1 className="text-2xl font-bold text-white mb-1">
-          {ok ? "Acesso liberado!" : "Ativando Mega APS"}
-        </h1>
-        <p className="text-brand-200 text-sm mb-2">
-          {ok ? `Bem-vindo, ${cidade}` : cidade}
-        </p>
-
-        {/* Frase da fase atual */}
+        <h1 className="text-2xl font-bold text-white mb-1">{ok ? "Acesso liberado!" : "Ativando Mega APS"}</h1>
+        <p className="text-brand-200 text-sm mb-2">{ok ? `Bem-vindo, ${cidade}` : cidade}</p>
         <p className={`text-sm font-medium mb-8 transition-all duration-500 ${ok ? "text-emerald-300" : "text-brand-100"}`}>
-          {ok ? "Licença de avaliação criada com sucesso." : fase.texto}
+          {ok ? "LicenÃ§a de avaliaÃ§Ã£o criada com sucesso." : fase.texto}
         </p>
-
-        {/* Barra de progresso das fases */}
         <div className="flex gap-2 justify-center mb-8">
           {FASES.map((_, i) => (
-            <div
-              key={i}
-              className={`h-1.5 rounded-full transition-all duration-700 ${
-                ok ? "bg-emerald-400 w-8"
-                : i < faseIdx ? "bg-brand-300 w-8"
-                : i === faseIdx ? "bg-white w-8 animate-pulse"
-                : "bg-brand-700 w-4"
-              }`}
-            />
+            <div key={i} className={`h-1.5 rounded-full transition-all duration-700 ${
+              ok ? "bg-emerald-400 w-8" : i < faseIdx ? "bg-brand-300 w-8" : i === faseIdx ? "bg-white w-8 animate-pulse" : "bg-brand-700 w-4"
+            }`} />
           ))}
         </div>
-
-        {/* Spinner ou check */}
         {!ok && <Loader2 className="h-5 w-5 text-brand-300 animate-spin mx-auto mb-6" />}
-
-        {/* Tentativas (debug sutil) */}
-        {!ok && tentativas > 0 && (
-          <p className="text-brand-600 text-[11px]">
-            Verificando… tentativa {tentativas}
-          </p>
-        )}
-
-        {/* Timeout — opção de continuar */}
+        {!ok && tentativas > 0 && <p className="text-brand-600 text-[11px]">Verificandoâ€¦ tentativa {tentativas}</p>}
         {erro && !ok && (
           <div className="mt-6 bg-brand-800/60 border border-brand-600 rounded-lg p-4">
             <p className="text-brand-200 text-xs mb-3">{erro}</p>
-            <button
-              onClick={onAtivado}
-              className="bg-white text-brand-800 px-4 py-2 rounded-lg text-sm font-medium hover:bg-brand-50"
-            >
+            <button onClick={onAtivado} className="bg-white text-brand-800 px-4 py-2 rounded-lg text-sm font-medium hover:bg-brand-50">
               Continuar mesmo assim
             </button>
           </div>
@@ -138,12 +104,43 @@ function TelaAtivacao({ cidade, onAtivado }: { cidade: string; onAtivado: () => 
   );
 }
 
+// ----------------------------------------------------------------
+// Estado da validaÃ§Ã£o IBGE
+// ----------------------------------------------------------------
+type IbgeStatus = "idle" | "buscando" | "valido" | "invalido";
+
+interface IbgeMunicipio {
+  nome: string;
+  uf: string;
+}
+
+async function buscarMunicipioIBGE(codigo: string): Promise<IbgeMunicipio | null> {
+  try {
+    const r = await fetch(`https://servicodados.ibge.gov.br/api/v1/localidades/municipios/${codigo}`);
+    if (!r.ok) return null;
+    const d = await r.json();
+    if (!d || !d.nome) return null;
+    const uf = d.microrregiao?.mesorregiao?.UF?.sigla
+      || d["regiao-imediata"]?.["regiao-intermediaria"]?.UF?.sigla
+      || d.municipio?.microrregiao?.mesorregiao?.UF?.sigla
+      || "";
+    // tenta via UF direto na resposta (versÃ£o v2 da API)
+    const ufSigla = uf || d?.UF?.sigla || d?.["UF"]?.sigla || "";
+    return { nome: d.nome, uf: ufSigla };
+  } catch {
+    return null;
+  }
+}
+
+// ----------------------------------------------------------------
+// Tela principal
+// ----------------------------------------------------------------
 export default function PrimeiroAcesso() {
   const nav = useNavigate();
   const qc = useQueryClient();
   const [detectado, setDetectado] = useState(false);
   const [carregando, setCarregando] = useState(true);
-  const [ativando, setAtivando] = useState(false);  // true = mostra TelaAtivacao
+  const [ativando, setAtivando] = useState(false);
   const [nomeCidade, setNomeCidade] = useState("");
   const [form, setForm] = useState({
     ibge: "",
@@ -157,10 +154,15 @@ export default function PrimeiroAcesso() {
   });
   const [saving, setSaving] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  const [sucesso, setSucesso] = useState(false);
+
+  // Estado da validaÃ§Ã£o IBGE
+  const [ibgeStatus, setIbgeStatus] = useState<IbgeStatus>("idle");
+  const [ibgeMsg, setIbgeMsg] = useState("");
+  const ibgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }));
 
+  // ------- Detecta IBGE jÃ¡ cadastrado no estado local -------
   useEffect(() => {
     fetch("/api/licenca/status")
       .then(r => r.json())
@@ -175,16 +177,55 @@ export default function PrimeiroAcesso() {
             uf: d.uf || "",
             cliente_nome: d.cidade ? `SMS ${d.cidade}${d.uf ? `/${d.uf}` : ""}` : "",
           }));
+          setIbgeStatus("valido");
+          setIbgeMsg(d.cidade ? `${d.cidade}${d.uf ? ` / ${d.uf}` : ""}` : "");
         }
       })
       .finally(() => setCarregando(false));
   }, [nav]);
 
+  // ------- ValidaÃ§Ã£o IBGE com debounce -------
+  function handleIbgeChange(valor: string) {
+    const nums = valor.replace(/\D/g, "").slice(0, 7);
+    set("ibge", nums);
+    setIbgeStatus("idle");
+    setIbgeMsg("");
+
+    if (ibgeTimerRef.current) clearTimeout(ibgeTimerRef.current);
+
+    if (nums.length >= 6) {
+      setIbgeStatus("buscando");
+      ibgeTimerRef.current = setTimeout(async () => {
+        const mun = await buscarMunicipioIBGE(nums);
+        if (mun) {
+          setIbgeStatus("valido");
+          setIbgeMsg(`${mun.nome}${mun.uf ? ` / ${mun.uf}` : ""}`);
+          // Auto-preenche cidade e UF se ainda estiverem vazios
+          setForm(f => {
+            const cidade = f.cidade || mun.nome;
+            const uf = f.uf || mun.uf;
+            const nomeAuto = !f.cliente_nome || f.cliente_nome.startsWith("SMS ");
+            return {
+              ...f,
+              cidade,
+              uf,
+              cliente_nome: nomeAuto ? `SMS ${cidade}${uf ? `/${uf}` : ""}` : f.cliente_nome,
+            };
+          });
+        } else {
+          setIbgeStatus("invalido");
+          setIbgeMsg("CÃ³digo IBGE nÃ£o encontrado. Verifique e tente novamente.");
+        }
+      }, 600);
+    }
+  }
+
+  // ------- Auto-nome da secretaria -------
   function handleCidadeUf(campo: "cidade" | "uf", valor: string) {
     setForm(f => {
       const cidade = campo === "cidade" ? valor : f.cidade;
       const uf = campo === "uf" ? valor : f.uf;
-      const nomeAuto = f.cliente_nome === "" || f.cliente_nome.startsWith("SMS ");
+      const nomeAuto = !f.cliente_nome || f.cliente_nome.startsWith("SMS ");
       return {
         ...f,
         [campo]: valor,
@@ -193,11 +234,20 @@ export default function PrimeiroAcesso() {
     });
   }
 
+  // ------- Submit -------
   async function salvar(e: React.FormEvent) {
     e.preventDefault();
     setErro(null);
     if (!form.ibge || form.ibge.length < 6) {
-      setErro("Informe o código IBGE do município (mínimo 6 dígitos).");
+      setErro("Informe o cÃ³digo IBGE do municÃ­pio (mÃ­nimo 6 dÃ­gitos).");
+      return;
+    }
+    if (ibgeStatus === "invalido") {
+      setErro("O cÃ³digo IBGE informado nÃ£o Ã© vÃ¡lido. Corrija antes de continuar.");
+      return;
+    }
+    if (ibgeStatus === "buscando") {
+      setErro("Aguarde a validaÃ§Ã£o do cÃ³digo IBGE.");
       return;
     }
     setSaving(true);
@@ -209,7 +259,6 @@ export default function PrimeiroAcesso() {
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.detail || "Erro ao registrar");
-      // Entra na tela de ativação animada — aguarda servidor liberar licença
       setNomeCidade(form.cidade || form.cliente_nome);
       await qc.invalidateQueries({ queryKey: ["licenca-check"] });
       setAtivando(true);
@@ -220,6 +269,7 @@ export default function PrimeiroAcesso() {
     }
   }
 
+  // ------- Loading / AtivaÃ§Ã£o -------
   if (carregando) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50">
@@ -240,6 +290,12 @@ export default function PrimeiroAcesso() {
     );
   }
 
+  // ------- FormulÃ¡rio -------
+  const ibgeBorda =
+    ibgeStatus === "valido"   ? "border-emerald-400 focus:ring-emerald-400" :
+    ibgeStatus === "invalido" ? "border-rose-400 focus:ring-rose-400" :
+    "border-slate-300 focus:ring-brand-500";
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-brand-50 to-slate-100 flex items-center justify-center p-4">
       <div className="w-full max-w-lg">
@@ -250,15 +306,16 @@ export default function PrimeiroAcesso() {
           </div>
           <h1 className="text-2xl font-bold text-slate-900">Bem-vindo ao Mega APS</h1>
           <p className="text-slate-500 mt-1 text-sm">
-            Preencha os dados do município para ativar o período gratuito de 30 dias.
+            Preencha os dados do municÃ­pio para ativar o perÃ­odo gratuito de 30 dias.
           </p>
         </div>
 
         <form onSubmit={salvar} className="bg-white border border-slate-200 rounded-xl shadow-sm p-6 space-y-4">
 
+          {/* Dados do municÃ­pio */}
           <div className="flex items-center gap-2 pb-1 border-b border-slate-100">
             <MapPin className="h-4 w-4 text-brand-600" />
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Dados do Município</span>
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Dados do MunicÃ­pio</span>
             {detectado && (
               <span className="ml-auto text-[11px] text-emerald-600 flex items-center gap-1">
                 <CheckCircle2 className="h-3 w-3" /> Detectado automaticamente
@@ -266,14 +323,51 @@ export default function PrimeiroAcesso() {
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Código IBGE *</label>
+          {/* IBGE */}
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              CÃ³digo IBGE *
+            </label>
+            <div className="relative">
               <input
                 value={form.ibge}
-                onChange={e => set("ibge", e.target.value.replace(/\D/g, "").slice(0, 7))}
+                onChange={e => handleIbgeChange(e.target.value)}
                 required
                 placeholder="1200013"
+                maxLength={7}
+                className={`w-full rounded-lg border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 pr-8 ${ibgeBorda}`}
+              />
+              <div className="absolute right-2.5 top-1/2 -translate-y-1/2">
+                {ibgeStatus === "buscando" && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
+                {ibgeStatus === "valido"   && <CheckCircle2 className="h-4 w-4 text-emerald-500" />}
+                {ibgeStatus === "invalido" && <AlertCircle className="h-4 w-4 text-rose-500" />}
+                {ibgeStatus === "idle" && form.ibge.length < 6 && <Search className="h-4 w-4 text-slate-300" />}
+              </div>
+            </div>
+            {ibgeStatus === "valido" && (
+              <p className="text-xs text-emerald-600 mt-1 flex items-center gap-1">
+                <CheckCircle2 className="h-3 w-3" /> MunicÃ­pio confirmado: <b>{ibgeMsg}</b>
+              </p>
+            )}
+            {ibgeStatus === "invalido" && (
+              <p className="text-xs text-rose-600 mt-1 flex items-center gap-1">
+                <AlertCircle className="h-3 w-3" /> {ibgeMsg}
+              </p>
+            )}
+            {ibgeStatus === "idle" && form.ibge.length < 6 && form.ibge.length > 0 && (
+              <p className="text-xs text-slate-400 mt-1">Digite ao menos 6 dÃ­gitos para validar.</p>
+            )}
+          </div>
+
+          {/* Cidade e UF */}
+          <div className="grid grid-cols-3 gap-4">
+            <div className="col-span-2">
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Nome do MunicÃ­pio *</label>
+              <input
+                value={form.cidade}
+                onChange={e => handleCidadeUf("cidade", e.target.value)}
+                required
+                placeholder="Ipixuna"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
               />
             </div>
@@ -285,23 +379,15 @@ export default function PrimeiroAcesso() {
                 required
                 className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 bg-white"
               >
-                <option value="">Selecione</option>
-                {UFS.map(u => <option key={u} value={u}>{u}</option>)}
+                <option value="">UF</option>
+                {["AC","AL","AM","AP","BA","CE","DF","ES","GO","MA","MG","MS","MT",
+                  "PA","PB","PE","PI","PR","RJ","RN","RO","RR","RS","SC","SE","SP","TO"
+                ].map(u => <option key={u} value={u}>{u}</option>)}
               </select>
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Nome do Município *</label>
-            <input
-              value={form.cidade}
-              onChange={e => handleCidadeUf("cidade", e.target.value)}
-              required
-              placeholder="Ipixuna"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
-            />
-          </div>
-
+          {/* Dados de contato */}
           <div className="flex items-center gap-2 pt-1 pb-1 border-b border-slate-100">
             <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Dados de Contato</span>
           </div>
@@ -332,30 +418,32 @@ export default function PrimeiroAcesso() {
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">Telefone</label>
               <input
+                type="tel"
                 value={form.telefone}
-                onChange={e => set("telefone", e.target.value)}
+                onChange={e => set("telefone", mascaraTelefone(e.target.value))}
                 placeholder="(97) 98411-0000"
+                maxLength={16}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Secretário(a) de Saúde</label>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">SecretÃ¡rio(a) de SaÃºde</label>
             <input
               value={form.nome_secretario}
               onChange={e => set("nome_secretario", e.target.value)}
-              placeholder="Nome completo do(a) secretário(a)"
+              placeholder="Nome completo do(a) secretÃ¡rio(a)"
               className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Responsável pela instalação</label>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">ResponsÃ¡vel pela instalaÃ§Ã£o</label>
             <input
               value={form.responsavel_instalacao}
               onChange={e => set("responsavel_instalacao", e.target.value)}
-              placeholder="Nome + contato do técnico responsável"
+              placeholder="Nome + contato do tÃ©cnico responsÃ¡vel"
               className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
             />
           </div>
@@ -368,15 +456,15 @@ export default function PrimeiroAcesso() {
 
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || ibgeStatus === "invalido" || ibgeStatus === "buscando"}
             className="w-full bg-brand-600 hover:bg-brand-700 disabled:opacity-60 text-white py-2.5 rounded-lg font-medium text-sm flex items-center justify-center gap-2 transition-colors"
           >
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-            {saving ? "Enviando..." : "Ativar sistema — período gratuito de 30 dias"}
+            {saving ? "Enviando..." : "Ativar sistema â€” perÃ­odo gratuito de 30 dias"}
           </button>
 
           <p className="text-[11px] text-slate-400 text-center">
-            Estes dados são enviados ao servidor Mega APS para ativação do período de avaliação.
+            Estes dados sÃ£o enviados ao servidor Mega APS para ativaÃ§Ã£o do perÃ­odo de avaliaÃ§Ã£o.
           </p>
         </form>
       </div>

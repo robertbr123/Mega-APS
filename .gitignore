@@ -16,5 +16,4 @@ update.url
 .mega-setup-ok
 
 # Executável compilado e artefatos do PyInstaller
-MegaAPS.exe
 build/_pyinstaller/

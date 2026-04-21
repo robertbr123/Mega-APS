@@ -113,8 +113,23 @@ if %ERRORLEVEL% neq 0 (
     echo [AVISO] pip install retornou erro. Verifique manualmente.
 )
 
+:: ---- Recompila MegaAPS.exe com o launcher atualizado ----
+echo [6/7] Recompilando MegaAPS.exe...
+cd /d "%DIR%"
+python -m pip show pyinstaller >nul 2>&1
+if %ERRORLEVEL% neq 0 (
+    python -m pip install pyinstaller --quiet --disable-pip-version-check
+)
+pyinstaller --onefile --noconsole --name "MegaAPS" --distpath "%DIR%" --workpath "%DIR%build\_pyinstaller" --specpath "%DIR%build\_pyinstaller" "%DIR%launcher.py" >nul 2>&1
+if %ERRORLEVEL% neq 0 (
+    echo [AVISO] Recompilacao do exe retornou erro. O exe anterior sera mantido.
+) else (
+    echo        MegaAPS.exe recompilado com sucesso.
+    if exist "%DIR%build\_pyinstaller" rmdir /s /q "%DIR%build\_pyinstaller" >nul 2>&1
+)
+
 :: ---- Build do frontend ----
-echo [6/6] Reconstruindo interface...
+echo [7/7] Reconstruindo interface...
 cd /d "%DIR%frontend"
 if exist "package.json" (
     call npm install --silent 2>nul
@@ -143,8 +158,20 @@ if not "%PID_SERVIDOR%"=="" (
     timeout /t 2 /nobreak >nul
 )
 
-:: Inicia novo servidor em janela separada
-start "Mega APS" cmd /k "cd /d \"%DIR%\" && call run.bat"
+:: Encerra processos nas portas 8080 e 5173 (caso ainda estejam rodando)
+for /f "tokens=5" %%p in ('netstat -ano 2^>nul ^| findstr ":8080 " ^| findstr "LISTENING"') do taskkill /F /PID %%p /T >nul 2>&1
+for /f "tokens=5" %%p in ('netstat -ano 2^>nul ^| findstr ":5173 " ^| findstr "LISTENING"') do taskkill /F /PID %%p /T >nul 2>&1
+timeout /t 2 /nobreak >nul
+
+:: Remove flag de setup para forçar reverificacao de deps pelo novo exe
+if exist "%DIR%.mega-setup-ok" del /f /q "%DIR%.mega-setup-ok" >nul 2>&1
+
+:: Inicia com o novo MegaAPS.exe (silencioso, sem janela)
+if exist "%DIR%MegaAPS.exe" (
+    start "" "%DIR%MegaAPS.exe"
+) else (
+    start "Mega APS" cmd /k "cd /d \"%DIR%\" && call run.bat"
+)
 
 echo.
 echo  ╔══════════════════════════════════════════╗
