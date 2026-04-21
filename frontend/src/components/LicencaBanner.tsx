@@ -73,7 +73,7 @@ export default function LicencaBanner() {
   const temUpdate = _temUpdate(data.versao_atual, data.versao_disponivel);
 
   const trialLocal = data.status === "trial_local";
-  const deveExibir = data.expirando_em_breve || data.erro_comunicacao || data.trial || trialLocal;
+  const deveExibir = data.expirando_em_breve || data.erro_comunicacao || trialLocal;
 
   return (
     <>

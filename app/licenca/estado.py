@@ -38,7 +38,7 @@ class LicencaEstado:
         except Exception:
             return -1
 
-    def expirando_em_breve(self, dias_aviso: int = 30) -> bool:
+    def expirando_em_breve(self, dias_aviso: int = 5) -> bool:
         dr = self.dias_restantes()
         return self.valido and 0 <= dr <= dias_aviso
 
