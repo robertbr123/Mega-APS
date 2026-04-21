@@ -109,6 +109,12 @@ def _atualizar_pubkey() -> None:
         _salvar_pubkey_cache(pem)
 
 
+# --- Estado global ---
+
+_estado = LicencaEstado()
+_lock = threading.Lock()
+_ultima_check: datetime | None = None  # Momento da última chamada ao servidor
+
 # Inicializa: tenta carregar do cache de disco (da última execução online)
 _cached_pk = _carregar_pubkey_cache()
 if _cached_pk:
@@ -122,13 +128,6 @@ try:
             _estado.ibge = _ibge_persistido
 except Exception:
     pass
-
-
-# --- Estado global ---
-
-_estado = LicencaEstado()
-_lock = threading.Lock()
-_ultima_check: datetime | None = None  # Momento da última chamada ao servidor
 
 
 def estado_atual() -> LicencaEstado:
@@ -213,7 +212,16 @@ def segundos_desde_ultimo_check() -> float:
 
 def _aplicar_payload(payload: dict[str, Any], origem: str) -> None:
     _registrar_check()
-    ibge = payload.get("ibge", "")
+    ibge = payload.get("ibge", "") or ""
+    # Se o servidor retornou IBGE vazio mas temos um salvo localmente, preserva
+    if not ibge or len(ibge) < 6:
+        try:
+            if IBGE_CACHE_PATH.exists():
+                ibge_local = IBGE_CACHE_PATH.read_text(encoding="utf-8").strip()
+                if len(ibge_local) >= 6:
+                    ibge = ibge_local
+        except Exception:
+            pass
     with _lock:
         _estado.ibge = ibge
         _estado.cidade = payload.get("cidade", "")

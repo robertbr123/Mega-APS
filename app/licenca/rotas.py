@@ -88,6 +88,27 @@ def registrar(body: CadastroIn) -> dict:
         # Salva localmente mesmo sem conexão — tenta enviar no próximo check
         _salvar_pendente(payload)
         _marcar_setup()
+        # Persiste IBGE e cidade localmente mesmo sem servidor
+        ibge_real = body.ibge or settings.municipio_ibge
+        if ibge_real and len(ibge_real) >= 6:
+            try:
+                IBGE_CACHE_PATH.write_text(ibge_real, encoding="utf-8")
+            except Exception:
+                pass
+            if body.cidade:
+                try:
+                    (IBGE_CACHE_PATH.parent / "licenca.cidade").write_text(body.cidade, encoding="utf-8")
+                except Exception:
+                    pass
+            with _lock:
+                _estado.ibge = ibge_real
+                _estado.cidade = body.cidade or _estado.cidade
+                _estado.uf = body.uf or _estado.uf
+            config_store.set_("municipio.ibge", ibge_real)
+            if body.cidade:
+                config_store.set_("municipio.nome", body.cidade)
+            if body.uf:
+                config_store.set_("municipio.uf", body.uf)
         return {"ok": True, "aviso": f"Cadastro salvo localmente (servidor indisponível: {e})"}
 
     _marcar_setup()
@@ -99,6 +120,13 @@ def registrar(body: CadastroIn) -> dict:
             IBGE_CACHE_PATH.write_text(ibge_real, encoding="utf-8")
         except Exception:
             pass
+        # Persiste cidade/UF localmente para o /municipio funcionar mesmo antes
+        # do servidor retornar os dados atualizados
+        if body.cidade:
+            try:
+                (IBGE_CACHE_PATH.parent / "licenca.cidade").write_text(body.cidade, encoding="utf-8")
+            except Exception:
+                pass
         # Atualiza o estado em memória para o verificar_agora usar o IBGE correto
         with _lock:
             _estado.ibge = ibge_real
