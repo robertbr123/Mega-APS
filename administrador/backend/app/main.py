@@ -108,22 +108,37 @@ def public_key() -> dict:
 @app.post("/api/licenca/cadastro")
 def cadastro_municipio(body: CadastroIn, request: Request) -> dict:
     """Recebe dados de cadastro do município no primeiro acesso.
-    Atualiza a licença (trial) com as informações de contato.
-    Se o município ainda não existir, cria o trial automaticamente.
+    Atualiza ou cria a licença trial com as informações do município.
+    Se já existia um trial pelo install_uuid (criado antes do primeiro acesso
+    com IBGE desconhecido), migra ele para o IBGE real em vez de criar duplicata.
     """
     ip = request.client.host if request.client else None
+    cidade = body.cidade or f"Município {body.ibge}"
+
+    # 1. Já existe licença com o IBGE correto?
     lic = db.get_by_ibge(body.ibge)
 
+    if not lic and body.install_uuid:
+        # 2. Existe trial anterior pelo install_uuid (IBGE era desconhecido)?
+        lic_antiga = db.get_by_install_uuid(body.install_uuid)
+        if lic_antiga and lic_antiga.get("trial"):
+            # Migra o IBGE/cidade do trial existente
+            migrado = db.migrar_trial_para_ibge(lic_antiga["id"], body.ibge, cidade, None)
+            lic = migrado or lic_antiga
+
     if not lic:
+        # 3. Nenhuma licença encontrada: cria trial novo
         lic = db.criar_trial(
             ibge=body.ibge,
-            cidade=body.cidade or f"Município {body.ibge}",
+            cidade=cidade,
             uf=None,
             install_uuid=body.install_uuid,
         )
 
     # Atualiza campos de contato enviados pelo município
-    campos = {}
+    campos: dict = {}
+    if body.cidade:
+        campos["cidade"] = body.cidade
     if body.cliente_nome:
         campos["cliente_nome"] = body.cliente_nome
     if body.email_contato:
@@ -144,8 +159,30 @@ def cadastro_municipio(body: CadastroIn, request: Request) -> dict:
 
 @app.post("/api/licenca/check")
 def check_licenca(body: CheckIn, request: Request) -> dict:
-    """Valida licença do município. Se IBGE não existe, cria trial automático."""
+    """Valida licença do município. Se IBGE não existe, cria trial automático.
+    IBGE vazio ou com menos de 6 dígitos retorna trial temporário sem salvar.
+    """
     ip = request.client.host if request.client else None
+
+    # IBGE inválido (antes do primeiro acesso): retorna trial temporário sem persistir
+    ibge_valido = body.ibge and len(body.ibge.strip()) >= 6
+    if not ibge_valido:
+        from datetime import timedelta
+        expira = (datetime.now(timezone.utc) + timedelta(days=30)).date().isoformat()
+        payload_tmp = {
+            "ibge": body.ibge or "",
+            "cidade": body.cidade or "Aguardando cadastro",
+            "uf": body.uf,
+            "cliente": "Trial — Cadastro pendente",
+            "valido": True,
+            "status": "trial",
+            "trial": True,
+            "expira_em": expira,
+            "modulos": ["isf", "qualidade", "bpa"],
+            "motivo": "Primeiro acesso ainda não realizado",
+        }
+        return crypto.assinar_payload(payload_tmp)
+
     lic = db.get_by_ibge(body.ibge)
 
     if not lic:

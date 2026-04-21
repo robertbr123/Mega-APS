@@ -119,6 +119,27 @@ def get_by_ibge(ibge: str) -> dict | None:
     return _normalizar(r) if r else None
 
 
+def get_by_install_uuid(install_uuid: str) -> dict | None:
+    """Busca a licença mais recente associada a um install_uuid."""
+    with _conn() as con:
+        r = con.execute(
+            "SELECT * FROM licencas WHERE install_uuid = %s ORDER BY criada_em DESC LIMIT 1",
+            (install_uuid,),
+        ).fetchone()
+    return _normalizar(r) if r else None
+
+
+def migrar_trial_para_ibge(lic_id: int, ibge: str, cidade: str, uf: str | None) -> dict | None:
+    """Atualiza o IBGE/cidade de um trial criado antes do primeiro acesso."""
+    with _conn() as con:
+        r = con.execute(
+            """UPDATE licencas SET ibge = %s, cidade = %s, uf = %s, atualizada_em = NOW()
+               WHERE id = %s AND ibge != %s RETURNING *""",
+            (ibge, cidade, uf, lic_id, ibge),
+        ).fetchone()
+    return _normalizar(r) if r else None
+
+
 def get_by_id(lid: int) -> dict | None:
     with _conn() as con:
         r = con.execute("SELECT * FROM licencas WHERE id = %s", (lid,)).fetchone()

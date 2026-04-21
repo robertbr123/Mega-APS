@@ -273,19 +273,28 @@ def verificar_agora() -> LicencaEstado:
     """Chama o servidor administrador e atualiza o estado.
 
     Fluxo em cascata:
-     1. Servidor configurado e acessível → usa licença retornada (pode ser ativa ou trial-servidor)
-     2. Servidor inacessível + cache válido → usa cache
-     3. Servidor inacessível + sem cache → trial local (conta dias a partir de licenca.trial)
-     4. Trial local expirado → estado inválido (middleware bloqueia)
-     5. URL não configurada → trial local direto
+     1. Setup ainda não feito → trial local silencioso (não cria registro no admin)
+     2. Servidor configurado e acessível → usa licença retornada
+     3. Servidor inacessível + cache válido → usa cache
+     4. Servidor inacessível + sem cache → trial local
+     5. Trial local expirado → estado inválido (middleware bloqueia)
+     6. URL não configurada → trial local direto
     """
     if not _url_configurada():
-        # Sem servidor configurado: trial local desde o primeiro uso
         _aplicar_trial_local()
         return estado_atual()
 
+    # Antes do primeiro acesso: usa IBGE do cache/estado se disponível,
+    # caso contrário usa trial local sem enviar para o servidor
+    ibge = settings.municipio_ibge
+    # Se já temos um estado com IBGE real (vindo do servidor anteriormente), usa ele
+    with _lock:
+        ibge_estado = _estado.ibge
+    if ibge_estado and len(ibge_estado) >= 6:
+        ibge = ibge_estado
+
     body = json.dumps({
-        "ibge": settings.municipio_ibge,
+        "ibge": ibge,
         "install_uuid": _get_install_uuid(),
         "versao": VERSAO_CLIENTE,
         "cidade": settings.municipio_nome,
