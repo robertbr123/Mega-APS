@@ -55,7 +55,14 @@ If Not oFSO.FolderExists(sFrontDist) Then
 End If
 
 ' ----------------------------------------------------------
-' 2. Inicia a API Python (porta 8080) — sem janela (0)
+' 2. Cria pasta de logs antes de qualquer coisa
+' ----------------------------------------------------------
+If Not oFSO.FolderExists(sDir & "\logs") Then
+    oFSO.CreateFolder(sDir & "\logs")
+End If
+
+' ----------------------------------------------------------
+' 3. Inicia a API Python (porta 8080) — sem janela (0)
 ' ----------------------------------------------------------
 Dim pidAPI
 pidAPI = oShell.Run( _
@@ -66,7 +73,7 @@ pidAPI = oShell.Run( _
 WScript.Sleep 3000
 
 ' ----------------------------------------------------------
-' 3. Inicia o Frontend Vite (porta 5173) — sem janela (0)
+' 4. Inicia o Frontend Vite (porta 5173) — sem janela (0)
 ' ----------------------------------------------------------
 Dim pidFront
 pidFront = oShell.Run( _
@@ -74,13 +81,8 @@ pidFront = oShell.Run( _
     0, False)
 
 ' ----------------------------------------------------------
-' 4. Salva referência nos logs para o parar.bat usar
+' 5. Salva referência nos logs para o parar.bat usar
 ' ----------------------------------------------------------
-' Cria pasta de logs se não existir
-If Not oFSO.FolderExists(sDir & "\logs") Then
-    oFSO.CreateFolder(sDir & "\logs")
-End If
-
 ' Registra timestamp de início
 Dim oLog
 Set oLog = oFSO.OpenTextFile(sDir & "\logs\inicio.log", 8, True)
@@ -96,7 +98,7 @@ oPid.WriteLine "porta_frontend=5173"
 oPid.Close
 
 ' ----------------------------------------------------------
-' 5. Abre o navegador após 4 segundos
+' 6. Abre o navegador após 4 segundos
 ' ----------------------------------------------------------
 WScript.Sleep 4000
 oShell.Run "http://localhost:5173", 1, False
