@@ -51,6 +51,8 @@ class LicencaIn(BaseModel):
     expira_em: str                     # YYYY-MM-DD
     modulos: list[str] = []
     observacoes: str | None = None
+    nome_secretario: str | None = None
+    responsavel_instalacao: str | None = None
 
 
 class LicencaUpdate(BaseModel):
@@ -64,6 +66,8 @@ class LicencaUpdate(BaseModel):
     expira_em: str | None = None
     modulos: list[str] | None = None
     observacoes: str | None = None
+    nome_secretario: str | None = None
+    responsavel_instalacao: str | None = None
 
 
 class CheckIn(BaseModel):

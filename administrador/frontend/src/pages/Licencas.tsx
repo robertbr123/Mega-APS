@@ -24,6 +24,10 @@ function diasRestantes(expira: string): number {
   return Math.round((e.getTime() - h.getTime()) / 86400000);
 }
 
+function isNovo(criada_em: string): boolean {
+  return new Date(criada_em) >= new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+}
+
 export default function Licencas() {
   const qc = useQueryClient();
   const [busca, setBusca] = useState("");
@@ -100,7 +104,12 @@ export default function Licencas() {
                 <tr key={lic.id} className="hover:bg-slate-50">
                   <td className="px-4 py-2.5 font-mono text-xs">{lic.ibge}</td>
                   <td className="px-4 py-2.5">
-                    <div className="font-medium">{lic.cidade}{lic.uf ? `/${lic.uf}` : ""}</div>
+                    <div className="font-medium flex items-center gap-1.5">
+                      {lic.cidade}{lic.uf ? `/${lic.uf}` : ""}
+                      {isNovo(lic.criada_em) && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-700 font-semibold">NOVO</span>
+                      )}
+                    </div>
                     <div className="text-xs text-slate-500">{lic.cliente_nome}</div>
                   </td>
                   <td className="px-4 py-2.5">{statusBadge(lic)}</td>

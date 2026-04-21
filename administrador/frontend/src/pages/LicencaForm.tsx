@@ -31,6 +31,8 @@ export default function LicencaForm() {
     expira_em: "",
     modulos: ["isf", "qualidade", "bpa"],
     observacoes: "",
+    nome_secretario: "",
+    responsavel_instalacao: "",
   });
   const [erro, setErro] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -117,6 +119,21 @@ export default function LicencaForm() {
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">Telefone</label>
             <input value={form.telefone || ""} onChange={e => setForm({ ...form, telefone: e.target.value })}
+              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Secretário(a) de Saúde</label>
+            <input value={form.nome_secretario || ""} onChange={e => setForm({ ...form, nome_secretario: e.target.value })}
+              placeholder="Nome completo do secretário"
+              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Responsável pela instalação</label>
+            <input value={form.responsavel_instalacao || ""} onChange={e => setForm({ ...form, responsavel_instalacao: e.target.value })}
+              placeholder="Nome + contato do técnico responsável"
               className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
           </div>
         </div>

@@ -49,6 +49,8 @@ export type Licenca = {
   ultimo_check: string | null;
   total_checks: number;
   observacoes: string | null;
+  nome_secretario: string | null;
+  responsavel_instalacao: string | null;
   criada_em: string;
   atualizada_em: string;
 };
@@ -60,6 +62,7 @@ export type Metricas = {
   trial: number;
   expirando_em_30_dias: number;
   checks_24h: number;
+  novos_7dias: number;
 };
 
 export const api = {

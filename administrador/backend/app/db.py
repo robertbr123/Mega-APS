@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS licencas (
     ultimo_check TIMESTAMPTZ,
     total_checks INTEGER NOT NULL DEFAULT 0,
     observacoes TEXT,
+    nome_secretario TEXT,
+    responsavel_instalacao TEXT,
     criada_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     atualizada_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -44,6 +46,16 @@ CREATE TABLE IF NOT EXISTS check_log (
     resultado TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_check_ibge_ts ON check_log(ibge, ts);
+
+-- Migrações seguras (adiciona colunas se nao existirem)
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='licencas' AND column_name='nome_secretario') THEN
+    ALTER TABLE licencas ADD COLUMN nome_secretario TEXT;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='licencas' AND column_name='responsavel_instalacao') THEN
+    ALTER TABLE licencas ADD COLUMN responsavel_instalacao TEXT;
+  END IF;
+END $$;
 
 -- Armazena as chaves RSA (1 linha sempre). Backup do Postgres cobre tudo.
 CREATE TABLE IF NOT EXISTS chaves_rsa (
@@ -119,8 +131,9 @@ def create_licenca(data: dict) -> dict:
         r = con.execute(
             """INSERT INTO licencas
                (ibge, cidade, uf, cliente_nome, email_contato, telefone, status, trial,
-                expira_em, modulos, install_uuid, observacoes)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s)
+                expira_em, modulos, install_uuid, observacoes,
+                nome_secretario, responsavel_instalacao)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s)
                RETURNING *""",
             (
                 data["ibge"], data["cidade"], data.get("uf"), data["cliente_nome"],
@@ -131,6 +144,8 @@ def create_licenca(data: dict) -> dict:
                 modulos,
                 data.get("install_uuid"),
                 data.get("observacoes"),
+                data.get("nome_secretario"),
+                data.get("responsavel_instalacao"),
             ),
         ).fetchone()
     return _normalizar(r)
@@ -141,6 +156,7 @@ def update_licenca(lid: int, **fields) -> dict | None:
         "cidade", "uf", "cliente_nome", "email_contato", "telefone",
         "status", "trial", "expira_em", "modulos", "observacoes",
         "install_uuid", "versao_cliente", "ultimo_check",
+        "nome_secretario", "responsavel_instalacao",
     }
     fields = {k: v for k, v in fields.items() if k in permitidos and v is not None}
     if not fields:
@@ -215,9 +231,13 @@ def metricas() -> dict:
         checks_24h = con.execute(
             "SELECT COUNT(*) AS n FROM check_log WHERE ts >= NOW() - INTERVAL '1 day'"
         ).fetchone()["n"]
+        novos_7dias = con.execute(
+            "SELECT COUNT(*) AS n FROM licencas WHERE criada_em >= NOW() - INTERVAL '7 days'"
+        ).fetchone()["n"]
     return {
         "total": total, "ativas": ativas, "expiradas": expiradas,
-        "trial": trial, "expirando_em_30_dias": expirando, "checks_24h": checks_24h,
+        "trial": trial, "expirando_em_30_dias": expirando,
+        "checks_24h": checks_24h, "novos_7dias": novos_7dias,
     }
 
 
