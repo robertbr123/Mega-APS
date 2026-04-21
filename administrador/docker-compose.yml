@@ -36,9 +36,6 @@ services:
     networks:
       - default
       - dokploy-network
-    environment:
-      # Proxy interno do nginx (ver nginx.conf)
-      ADMINISTRADOR_API_URL: "http://administrador-backend:8000"
     ports:
       - "86:80"
 
