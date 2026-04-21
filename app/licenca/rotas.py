@@ -38,7 +38,7 @@ def status() -> dict:
     uma reverificação em background (non-blocking) para manter o estado
     atualizado — garantindo que suspensões remotas sejam detectadas em ~5min.
     """
-    if segundos_desde_ultimo_check() > 4 * 60:
+    if segundos_desde_ultimo_check() > 90:
         threading.Thread(target=verificar_agora, daemon=True, name="licenca-recheck").start()
     est = estado_atual().to_dict()
     est["setup_completo"] = _SETUP_PATH.exists()

@@ -28,12 +28,13 @@ _SERVIDOR_URL_FIXO = "https://api-mega.linket.com.br"
 
 _url_env = os.getenv("LICENSE_SERVER_URL", "").rstrip("/")
 SERVIDOR_URL = _url_env if _url_env else _SERVIDOR_URL_FIXO
-INTERVALO_SEGUNDOS = int(os.getenv("LICENSE_CHECK_INTERVAL", str(5 * 60)))
+INTERVALO_SEGUNDOS = int(os.getenv("LICENSE_CHECK_INTERVAL", str(2 * 60)))
 TOLERANCIA_OFFLINE_DIAS = int(os.getenv("LICENSE_OFFLINE_DAYS", "7"))
 CACHE_PATH = Path(os.getenv("LICENSE_CACHE_PATH", "./licenca.cache")).resolve()
 INSTALL_UUID_PATH = Path(os.getenv("LICENSE_INSTALL_PATH", "./licenca.install")).resolve()
 TRIAL_START_PATH = Path(os.getenv("LICENSE_TRIAL_START_PATH", "./licenca.trial")).resolve()
 PUBKEY_CACHE_PATH = Path(os.getenv("LICENSE_PUBKEY_PATH", "./licenca.pubkey")).resolve()
+IBGE_CACHE_PATH = Path("./licenca.ibge").resolve()  # IBGE persistido aps primeiro check bem-sucedido
 TRIAL_DURACAO_DIAS = int(os.getenv("LICENSE_TRIAL_DIAS", "30"))
 VERSAO_CLIENTE = os.getenv("MEGA_APS_VERSAO", "1.0.0")
 
@@ -99,6 +100,15 @@ def _atualizar_pubkey() -> None:
 _cached_pk = _carregar_pubkey_cache()
 if _cached_pk:
     _pubkey_pem = _cached_pk
+
+# Carrega IBGE persistido (para usar no primeiro check após reinicialização)
+try:
+    if IBGE_CACHE_PATH.exists():
+        _ibge_persistido = IBGE_CACHE_PATH.read_text(encoding="utf-8").strip()
+        if len(_ibge_persistido) >= 6:
+            _estado.ibge = _ibge_persistido
+except Exception:
+    pass
 
 
 # --- Estado global ---
@@ -190,8 +200,9 @@ def segundos_desde_ultimo_check() -> float:
 
 def _aplicar_payload(payload: dict[str, Any], origem: str) -> None:
     _registrar_check()
+    ibge = payload.get("ibge", "")
     with _lock:
-        _estado.ibge = payload.get("ibge", "")
+        _estado.ibge = ibge
         _estado.cidade = payload.get("cidade", "")
         _estado.uf = payload.get("uf") or ""
         _estado.cliente = payload.get("cliente", "")
@@ -203,6 +214,12 @@ def _aplicar_payload(payload: dict[str, Any], origem: str) -> None:
         _estado.motivo = payload.get("motivo", "")
         _estado.erro_comunicacao = ""
         _estado.ultima_verificacao = f"{datetime.now(timezone.utc).isoformat()} ({origem})"
+    # Persiste IBGE em disco se válido (para usar nos próximos checks após reinicialização)
+    if ibge and len(ibge) >= 6:
+        try:
+            IBGE_CACHE_PATH.write_text(ibge, encoding="utf-8")
+        except Exception:
+            pass
 
 
 # --- Chamada HTTP ---

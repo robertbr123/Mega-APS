@@ -42,7 +42,7 @@ function LicencaGuard({ children }: { children: JSX.Element }) {
   const { data } = useQuery({
     queryKey: ["licenca-check"],
     queryFn: async () => (await fetch("/api/licenca/status")).json(),
-    refetchInterval: 5 * 60_000,
+    refetchInterval: 2 * 60_000,
   });
   if (data && data.valido === false) return <LicencaBloqueada />;
   return children;

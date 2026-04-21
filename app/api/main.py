@@ -70,11 +70,50 @@ def pac_perfil(pec_id: int) -> dict:
 
 @app.get("/municipio")
 def municipio() -> dict:
-    return {
-        "ibge": settings.municipio_ibge,
-        "nome": settings.municipio_nome,
-        "populacao": settings.populacao,
-    }
+    """Retorna dados do município.
+    Prioridade: 1) estado da licença (vem do servidor admin após cadastro)
+                2) settings (e-SUS ou .env)
+    População: cache em memória buscado na API do IBGE quando disponível.
+    """
+    from app.licenca import estado_atual as _lic_estado
+    est = _lic_estado()
+
+    ibge = (est.ibge if est.ibge and len(est.ibge) >= 6 else None) or settings.municipio_ibge
+    nome = (est.cidade if est.cidade and est.cidade not in ("Aguardando cadastro", "") else None) or settings.municipio_nome
+    populacao = settings.populacao
+
+    # Busca população na API do IBGE se não tiver localmente
+    if ibge and populacao == 0:
+        populacao = _buscar_populacao_ibge(ibge)
+
+    return {"ibge": ibge, "nome": nome, "populacao": populacao}
+
+
+_pop_cache: dict[str, int] = {}
+
+def _buscar_populacao_ibge(ibge: str) -> int:
+    """Consulta a API do IBGE (SIDRA) para obter a população estimada.
+    Usa cache em memória para evitar requests repetidos a cada /municipio."""
+    if ibge in _pop_cache:
+        return _pop_cache[ibge]
+    try:
+        from urllib import request as _req
+        import json as _json
+        # SIDRA tabela 6579 (estimativa populacional) — variável 9324
+        url = (
+            f"https://servicodados.ibge.gov.br/api/v3/agregados/6579"
+            f"/periodos/2021/variaveis/9324?localidades=N6[{ibge}]"
+        )
+        with _req.urlopen(url, timeout=8) as resp:
+            data = _json.loads(resp.read().decode("utf-8"))
+        series = data[0]["resultados"][0]["series"][0]["serie"]
+        # Pega o último ano disponível
+        pop = int(list(series.values())[-1])
+        _pop_cache[ibge] = pop
+        return pop
+    except Exception:
+        pass
+    return 0
 
 
 @app.get("/componentes")
