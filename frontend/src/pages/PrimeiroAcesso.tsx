@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { ClipboardCheck, Loader2, AlertCircle, CheckCircle2, MapPin } from "lucide-react";
 
 const UFS = [
@@ -9,6 +10,7 @@ const UFS = [
 
 export default function PrimeiroAcesso() {
   const nav = useNavigate();
+  const qc = useQueryClient();
   const [detectado, setDetectado] = useState(false);
   const [carregando, setCarregando] = useState(true);
   const [form, setForm] = useState({
@@ -75,8 +77,10 @@ export default function PrimeiroAcesso() {
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.detail || "Erro ao registrar");
+      // Invalida o cache para o SetupGuard não redirecionar de volta
+      await qc.invalidateQueries({ queryKey: ["licenca-check"] });
       setSucesso(true);
-      setTimeout(() => nav("/", { replace: true }), 2000);
+      setTimeout(() => nav("/", { replace: true }), 1500);
     } catch (e: any) {
       setErro(e.message);
     } finally {
