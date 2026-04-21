@@ -11,6 +11,7 @@ from app.licenca.cliente import (
     SERVIDOR_URL, _get_install_uuid, VERSAO_CLIENTE,
     estado_atual, verificar_agora, segundos_desde_ultimo_check,
     _reenviar_cadastro_pendente, _CADASTRO_PENDENTE_PATH,
+    IBGE_CACHE_PATH, _estado, _lock,
 )
 from app.config import settings
 
@@ -88,7 +89,20 @@ def registrar(body: CadastroIn) -> dict:
         return {"ok": True, "aviso": f"Cadastro salvo localmente (servidor indisponível: {e})"}
 
     _marcar_setup()
-    # Força revalidação para atualizar estado da licença
+    # Grava o IBGE real no disco AGORA — antes de verificar_agora()
+    # Sem isso, o próximo check enviaria IBGE vazio e nunca atualizaria o estado
+    ibge_real = body.ibge or settings.municipio_ibge
+    if ibge_real and len(ibge_real) >= 6:
+        try:
+            IBGE_CACHE_PATH.write_text(ibge_real, encoding="utf-8")
+        except Exception:
+            pass
+        # Atualiza o estado em memória para o verificar_agora usar o IBGE correto
+        with _lock:
+            _estado.ibge = ibge_real
+            _estado.cidade = body.cidade or _estado.cidade
+            _estado.uf = body.uf or _estado.uf
+    # Força revalidação com o IBGE correto
     verificar_agora()
     return {"ok": True}
 
@@ -110,7 +124,25 @@ def _salvar_pendente(payload: dict) -> None:
 
 @router.post("/revalidar")
 def revalidar() -> dict:
-    """Força uma nova consulta ao servidor administrador."""
+    """Força uma nova consulta ao servidor administrador.
+    Também recupera IBGE do pendente ou do setup se o cache ainda não foi gravado.
+    """
+    # Recupera IBGE se estado ainda estiver vazio (ex: reinicialização antes do fix)
+    with _lock:
+        ibge_atual = _estado.ibge
+    if not ibge_atual or len(ibge_atual) < 6:
+        # Tenta recuperar do arquivo de cadastro pendente
+        if _CADASTRO_PENDENTE_PATH.exists():
+            try:
+                p = json.loads(_CADASTRO_PENDENTE_PATH.read_text(encoding="utf-8"))
+                ibge_rec = p.get("ibge", "")
+                if ibge_rec and len(ibge_rec) >= 6:
+                    IBGE_CACHE_PATH.write_text(ibge_rec, encoding="utf-8")
+                    with _lock:
+                        _estado.ibge = ibge_rec
+                        _estado.cidade = p.get("cidade", _estado.cidade)
+            except Exception:
+                pass
     _reenviar_cadastro_pendente()
     est = verificar_agora()
     return est.to_dict()
