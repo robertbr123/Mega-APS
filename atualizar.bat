@@ -113,19 +113,45 @@ if %ERRORLEVEL% neq 0 (
     echo [AVISO] pip install retornou erro. Verifique manualmente.
 )
 
-:: ---- Recompila MegaAPS.exe com o launcher atualizado ----
-echo [6/7] Recompilando MegaAPS.exe...
+:: ---- Recompila MegaAPS.exe com PyArmor + PyInstaller ----
+echo [6/7] Recompilando MegaAPS.exe (PyArmor + PyInstaller)...
 cd /d "%DIR%"
+
 python -m pip show pyinstaller >nul 2>&1
-if %ERRORLEVEL% neq 0 (
-    python -m pip install pyinstaller --quiet --disable-pip-version-check
+if errorlevel 1 python -m pip install pyinstaller --quiet --disable-pip-version-check
+python -m pip show pyarmor >nul 2>&1
+if errorlevel 1 python -m pip install pyarmor --quiet --disable-pip-version-check
+
+:: Ofusca com PyArmor
+if exist "%DIR%build\armored" rmdir /s /q "%DIR%build\armored" >nul 2>&1
+pyarmor gen --recursive -O "%DIR%build\armored" "%DIR%launcher.py" "%DIR%app" >nul 2>&1
+if errorlevel 1 (
+    echo [AVISO] PyArmor falhou — compilando sem ofuscacao...
+    goto :compilar_exe_direto
 )
-pyinstaller --onefile --noconsole --name "MegaAPS" --distpath "%DIR%" --workpath "%DIR%build\_pyinstaller" --specpath "%DIR%build\_pyinstaller" "%DIR%launcher.py" >nul 2>&1
-if %ERRORLEVEL% neq 0 (
+
+:: Compila a partir do codigo ofuscado
+if exist "%DIR%icone.ico" (
+    pyinstaller --onefile --noconsole --name MegaAPS --icon "%DIR%icone.ico" --distpath "%DIR%" --workpath "%DIR%build\_pyinstaller" --specpath "%DIR%build\_pyinstaller" "%DIR%build\armored\launcher.py" >nul 2>&1
+) else (
+    pyinstaller --onefile --noconsole --name MegaAPS --distpath "%DIR%" --workpath "%DIR%build\_pyinstaller" --specpath "%DIR%build\_pyinstaller" "%DIR%build\armored\launcher.py" >nul 2>&1
+)
+goto :verificar_exe
+
+:compilar_exe_direto
+if exist "%DIR%icone.ico" (
+    pyinstaller --onefile --noconsole --name MegaAPS --icon "%DIR%icone.ico" --distpath "%DIR%" --workpath "%DIR%build\_pyinstaller" --specpath "%DIR%build\_pyinstaller" "%DIR%launcher.py" >nul 2>&1
+) else (
+    pyinstaller --onefile --noconsole --name MegaAPS --distpath "%DIR%" --workpath "%DIR%build\_pyinstaller" --specpath "%DIR%build\_pyinstaller" "%DIR%launcher.py" >nul 2>&1
+)
+
+:verificar_exe
+if errorlevel 1 (
     echo [AVISO] Recompilacao do exe retornou erro. O exe anterior sera mantido.
 ) else (
     echo        MegaAPS.exe recompilado com sucesso.
     if exist "%DIR%build\_pyinstaller" rmdir /s /q "%DIR%build\_pyinstaller" >nul 2>&1
+    if exist "%DIR%build\armored" rmdir /s /q "%DIR%build\armored" >nul 2>&1
 )
 
 :: ---- Build do frontend ----

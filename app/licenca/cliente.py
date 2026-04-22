@@ -338,7 +338,8 @@ def verificar_agora() -> LicencaEstado:
      1. Setup ainda não feito → trial local silencioso (não cria registro no admin)
      2. Servidor configurado e acessível → usa licença retornada
      3. Servidor inacessível + cache válido → usa cache
-     4. Servidor inacessível + sem cache → trial local
+     4. Servidor inacessível + sem cache + cadastro pendente → bloqueia (offline_bloqueado)
+     4. Servidor inacessível + sem cache + sem cadastro → trial local temporário
      5. Trial local expirado → estado inválido (middleware bloqueia)
      6. URL não configurada → trial local direto
     """
@@ -407,10 +408,25 @@ def verificar_agora() -> LicencaEstado:
             with _lock:
                 _estado.erro_comunicacao = f"offline — usando cache ({str(e)[:80]})"
         else:
-            # Sem cache e sem servidor: trial local (apenas antes do cadastro inicial)
-            _aplicar_trial_local()
-            with _lock:
-                _estado.erro_comunicacao = f"servidor inacessível — {str(e)[:100]}"
+            # Sem cache e sem servidor
+            if _SETUP_PATH.exists():
+                # Cadastro já foi enviado: NÃO permite trial_local como fuga.
+                # Bloqueia até a conexão ser restabelecida.
+                with _lock:
+                    _estado.valido = False
+                    _estado.status = "offline_bloqueado"
+                    _estado.motivo = (
+                        "Não foi possível conectar ao servidor de licenças e não há cache válido. "
+                        "Conecte o sistema à internet para continuar."
+                    )
+                    _estado.erro_comunicacao = str(e)[:100]
+                    _estado.ultima_verificacao = datetime.now(timezone.utc).isoformat() + " (sem-cache)"
+            else:
+                # Cadastro ainda não realizado: permite trial local temporário
+                # (usuário ainda está na tela de primeiro acesso)
+                _aplicar_trial_local()
+                with _lock:
+                    _estado.erro_comunicacao = f"servidor inacessível — {str(e)[:100]}"
 
     return estado_atual()
 

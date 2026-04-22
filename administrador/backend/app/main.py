@@ -386,6 +386,8 @@ class ConfigIn(BaseModel):
     logo_url: str | None = None
     nome_sistema: str | None = None
     mensagem_trial_esgotado: str | None = None
+    versao_disponivel: str | None = None   # ex: "1.2.0" — vazio remove aviso
+    url_download: str | None = None        # URL do ZIP da nova versão
 
 
 @app.get("/api/config")
