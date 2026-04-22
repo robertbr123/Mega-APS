@@ -36,6 +36,10 @@ TRIAL_START_PATH = Path(os.getenv("LICENSE_TRIAL_START_PATH", "./licenca.trial")
 PUBKEY_CACHE_PATH = Path(os.getenv("LICENSE_PUBKEY_PATH", "./licenca.pubkey")).resolve()
 IBGE_CACHE_PATH = Path("./licenca.ibge").resolve()  # IBGE persistido aps primeiro check bem-sucedido
 TRIAL_DURACAO_DIAS = int(os.getenv("LICENSE_TRIAL_DIAS", "30"))
+_SETUP_PATH = Path("./licenca.setup").resolve()  # Sinaliza cadastro inicial enviado
+
+# Sentinel retornado por _carregar_cache() quando o heartbeat expirou (>TOLERANCIA_OFFLINE_DIAS)
+_CACHE_HEARTBEAT_EXPIRADO: dict = {"_heartbeat_expirado": True}
 
 # Versão lida do arquivo versao.txt (raiz do projeto) — não usar mais .env para isso
 _VERSION_FILE = Path(__file__).resolve().parents[2] / "versao.txt"
@@ -129,6 +133,17 @@ try:
 except Exception:
     pass
 
+# Detecção de adulteração: se o setup foi concluído mas o cache de licença foi removido
+# (sinal de que alguém tentou apagar a licença para resetar o sistema)
+if _SETUP_PATH.exists() and not CACHE_PATH.exists():
+    with _lock:
+        _estado.valido = False
+        _estado.status = "adulterado"
+        _estado.motivo = (
+            "Arquivo de licença ausente ou removido. "
+            "Possível adulteração detectada. Contate o suporte."
+        )
+
 
 def estado_atual() -> LicencaEstado:
     with _lock:
@@ -188,7 +203,7 @@ def _carregar_cache() -> dict | None:
         salvo = datetime.fromisoformat(d["salvo_em"])
         idade_dias = (datetime.now(timezone.utc) - salvo).days
         if idade_dias > TOLERANCIA_OFFLINE_DIAS:
-            return None
+            return _CACHE_HEARTBEAT_EXPIRADO  # Bloqueia — não cai em trial_local
         payload = _verificar_assinatura(
             d["resposta"]["payload_b64"],
             d["resposta"]["assinatura_b64"],
@@ -375,14 +390,24 @@ def verificar_agora() -> LicencaEstado:
 
     except (error.URLError, TimeoutError, ValueError, KeyError) as e:
         # Servidor inacessível ou resposta inválida
-        # → tenta cache antes de cair em trial local
         cached = _carregar_cache()
-        if cached:
+        if cached is _CACHE_HEARTBEAT_EXPIRADO:
+            # Heartbeat expirado: bloqueia completamente (não há trial_local como fuga)
+            with _lock:
+                _estado.valido = False
+                _estado.status = "offline_bloqueado"
+                _estado.motivo = (
+                    f"Validação offline expirada após {TOLERANCIA_OFFLINE_DIAS} dias sem conexão. "
+                    "Conecte o sistema à internet para continuar."
+                )
+                _estado.erro_comunicacao = str(e)[:100]
+                _estado.ultima_verificacao = datetime.now(timezone.utc).isoformat() + " (heartbeat-expirado)"
+        elif cached:
             _aplicar_payload(cached, "cache")
             with _lock:
                 _estado.erro_comunicacao = f"offline — usando cache ({str(e)[:80]})"
         else:
-            # Sem cache: entra em trial local (ou bloqueia se expirado)
+            # Sem cache e sem servidor: trial local (apenas antes do cadastro inicial)
             _aplicar_trial_local()
             with _lock:
                 _estado.erro_comunicacao = f"servidor inacessível — {str(e)[:100]}"

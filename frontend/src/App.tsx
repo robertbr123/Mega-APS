@@ -25,6 +25,8 @@ import Perfis from "./pages/Perfis";
 import BemVindo from "./pages/BemVindo";
 import LicencaBloqueada from "./pages/LicencaBloqueada";
 import TrialEsgotado from "./pages/TrialEsgotado";
+import AguardandoAprovacao from "./pages/AguardandoAprovacao";
+import OfflineBloqueado from "./pages/OfflineBloqueado";
 import Login from "./pages/Login";
 import PrimeiroAcesso from "./pages/PrimeiroAcesso";
 import PrimeiroUsuario from "./pages/PrimeiroUsuario";
@@ -48,6 +50,9 @@ function LicencaGuard({ children }: { children: JSX.Element }) {
   });
   if (data && data.valido === false) {
     if (data.status === "trial_esgotado") return <TrialEsgotado />;
+    if (data.status === "aguardando_aprovacao") return <AguardandoAprovacao />;
+    if (data.status === "offline_bloqueado") return <OfflineBloqueado />;
+    if (data.status === "adulterado") return <LicencaBloqueada />;
     return <LicencaBloqueada />;
   }
   return children;

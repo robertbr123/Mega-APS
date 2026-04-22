@@ -95,11 +95,6 @@ def registrar(body: CadastroIn) -> dict:
                 IBGE_CACHE_PATH.write_text(ibge_real, encoding="utf-8")
             except Exception:
                 pass
-            if body.cidade:
-                try:
-                    (IBGE_CACHE_PATH.parent / "licenca.cidade").write_text(body.cidade, encoding="utf-8")
-                except Exception:
-                    pass
             with _lock:
                 _estado.ibge = ibge_real
                 _estado.cidade = body.cidade or _estado.cidade
@@ -120,13 +115,6 @@ def registrar(body: CadastroIn) -> dict:
             IBGE_CACHE_PATH.write_text(ibge_real, encoding="utf-8")
         except Exception:
             pass
-        # Persiste cidade/UF localmente para o /municipio funcionar mesmo antes
-        # do servidor retornar os dados atualizados
-        if body.cidade:
-            try:
-                (IBGE_CACHE_PATH.parent / "licenca.cidade").write_text(body.cidade, encoding="utf-8")
-            except Exception:
-                pass
         # Atualiza o estado em memória para o verificar_agora usar o IBGE correto
         with _lock:
             _estado.ibge = ibge_real

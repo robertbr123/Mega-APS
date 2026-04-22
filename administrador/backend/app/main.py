@@ -186,7 +186,7 @@ def check_licenca(body: CheckIn, request: Request) -> dict:
     lic = db.get_by_ibge(body.ibge)
 
     if not lic:
-        # Primeira vez desse IBGE: cria trial
+        # Primeira vez desse IBGE: cria trial (aguardando aprovação)
         lic = db.criar_trial(
             ibge=body.ibge,
             cidade=body.cidade or f"Município {body.ibge}",
@@ -196,6 +196,32 @@ def check_licenca(body: CheckIn, request: Request) -> dict:
         db.registrar_check(body.ibge, body.install_uuid, body.versao, ip, "trial_criado")
     else:
         db.incrementar_check(body.ibge, body.install_uuid, body.versao)
+
+    # Aguardando aprovação manual: bloqueado até um admin aprovar no painel
+    if lic["status"] == "aguardando_aprovacao":
+        cfg = db.get_config()
+        db.registrar_check(body.ibge, body.install_uuid, body.versao, ip, "aguardando_aprovacao")
+        payload_ag = {
+            "ibge": lic["ibge"],
+            "cidade": lic["cidade"],
+            "uf": lic.get("uf"),
+            "cliente": lic["cliente_nome"],
+            "valido": False,
+            "status": "aguardando_aprovacao",
+            "trial": True,
+            "expira_em": lic["expira_em"],
+            "modulos": [],
+            "motivo": "Cadastro recebido. Aguardando aprovação da equipe Mega APS.",
+            "emitida_em": datetime.now(timezone.utc).isoformat(),
+            "contato_email": cfg["email_contato"],
+            "contato_whatsapp": cfg["whatsapp"],
+            "contato_logo_url": cfg["logo_url"],
+            "contato_nome_sistema": cfg["nome_sistema"],
+            "contato_mensagem": "",
+            "versao_disponivel": cfg["versao_disponivel"],
+            "url_download": cfg["url_download"],
+        }
+        return crypto.assinar_payload(payload_ag)
 
     hoje = datetime.now(timezone.utc).date().isoformat()
     expirada = lic["expira_em"] < hoje
@@ -330,6 +356,19 @@ def reativar(lid: int, _: dict = Depends(admin_atual)) -> dict:
     if not db.get_by_id(lid):
         raise HTTPException(404, "Licença não encontrada")
     return db.update_licenca(lid, status="ativa")
+
+
+@app.post("/api/admin/licencas/{lid}/aprovar")
+def aprovar(lid: int, _: dict = Depends(admin_atual)) -> dict:
+    """Aprova um trial em aguardando_aprovacao, liberando o acesso ao cliente."""
+    lic = db.get_by_id(lid)
+    if not lic:
+        raise HTTPException(404, "Licença não encontrada")
+    if lic["status"] != "aguardando_aprovacao":
+        raise HTTPException(409, "Licença não está aguardando aprovação")
+    updated = db.aprovar_trial(lid)
+    db.registrar_check(lic["ibge"], None, None, None, "aprovado_manual")
+    return updated
 
 
 @app.get("/api/admin/metricas")

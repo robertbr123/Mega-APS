@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ShieldAlert, Mail, RefreshCw, Loader2 } from "lucide-react";
+import { ShieldAlert, AlertTriangle, Mail, RefreshCw, Loader2 } from "lucide-react";
 import { useState } from "react";
 
 async function status() {
@@ -42,9 +42,11 @@ export default function LicencaBloqueada() {
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
         <div className="bg-gradient-to-r from-rose-700 to-rose-900 p-6 text-white text-center">
           <div className="inline-flex h-16 w-16 rounded-full bg-white/10 items-center justify-center mb-3">
-            <ShieldAlert className="h-8 w-8" />
+            {data?.status === "adulterado" ? <AlertTriangle className="h-8 w-8" /> : <ShieldAlert className="h-8 w-8" />}
           </div>
-          <h1 className="text-2xl font-bold">Licença inválida</h1>
+          <h1 className="text-2xl font-bold">
+            {data?.status === "adulterado" ? "Adulteração detectada" : "Licença inválida"}
+          </h1>
           <p className="text-white/70 text-sm mt-1">Mega APS não pode abrir</p>
         </div>
         <div className="p-6 space-y-4 text-sm">

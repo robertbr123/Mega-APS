@@ -295,13 +295,18 @@ def criar_trial(ibge: str, cidade: str, uf: str | None, install_uuid: str | None
         "cidade": cidade or f"Município {ibge}",
         "uf": uf,
         "cliente_nome": f"Trial — {cidade or ibge}",
-        "status": "ativa",
+        "status": "aguardando_aprovacao",  # Aprovação manual obrigatória
         "trial": True,
         "expira_em": expira.isoformat(),
         "modulos": ["isf", "qualidade", "bpa"],
         "install_uuid": install_uuid,
-        "observacoes": f"Trial automático de {config.TRIAL_DIAS} dias.",
+        "observacoes": f"Trial de {config.TRIAL_DIAS} dias. Aguardando aprovação manual.",
     })
+
+
+def aprovar_trial(lid: int) -> dict | None:
+    """Aprova um trial em aguardando_aprovacao, ativando-o para uso imediato."""
+    return update_licenca(lid, status="ativa")
 
 
 # --- Helpers ---

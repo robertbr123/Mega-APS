@@ -82,18 +82,10 @@ def municipio() -> dict:
     est = _lic_estado()
 
     ibge = (est.ibge if est.ibge and len(est.ibge) >= 6 else None) or settings.municipio_ibge
-    nome = (est.cidade if est.cidade and est.cidade not in ("Aguardando cadastro", "Aguardando cadastro", "") else None) or settings.municipio_nome
-    # Se ainda sem nome mas temos IBGE, tenta carregar do cache local de ibge
-    if (not nome or nome == "Desconhecido") and ibge:
-        try:
-            from app.licenca.cliente import IBGE_CACHE_PATH
-            ibge_path = IBGE_CACHE_PATH.parent / "licenca.cidade"
-            if ibge_path.exists():
-                nome_local = ibge_path.read_text(encoding="utf-8").strip()
-                if nome_local:
-                    nome = nome_local
-        except Exception:
-            pass
+    nome = (est.cidade if est.cidade and est.cidade not in ("Aguardando cadastro", "") else None) or settings.municipio_nome
+    # Fallback: config_store (salvo durante o cadastro inicial)
+    if not nome or nome == "Desconhecido":
+        nome = config_store.get_("municipio.nome", settings.municipio_nome) or settings.municipio_nome
     populacao = settings.populacao
 
     # Busca população na API do IBGE se não tiver localmente
