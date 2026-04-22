@@ -282,7 +282,13 @@ export default function PrimeiroAcesso() {
         cidade={nomeCidade}
         onAtivado={async () => {
           await qc.invalidateQueries({ queryKey: ["licenca-check"] });
-          nav("/", { replace: true });
+          try {
+            const r = await fetch("/api/auth/tem-usuarios");
+            const d = await r.json();
+            nav(d.tem_usuarios ? "/" : "/primeiro-usuario", { replace: true });
+          } catch {
+            nav("/", { replace: true });
+          }
         }}
       />
     );

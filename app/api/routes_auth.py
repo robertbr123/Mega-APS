@@ -93,6 +93,27 @@ def change_my_password(body: PasswordChange, user: dict = Depends(current_user))
 
 # --- Gestão de usuários (apenas admin) ---
 
+@router.get("/tem-usuarios")
+def tem_usuarios() -> dict:
+    """Verifica se já existe algum usuário cadastrado (usado no fluxo de primeiro acesso)."""
+    return {"tem_usuarios": users_db.count_users() > 0}
+
+
+@router.post("/primeiro-usuario", response_model=UserOut, status_code=201)
+def criar_primeiro_usuario(body: UserCreate) -> dict:
+    """Cria o primeiro usuário admin sem exigir autenticação.
+    Falha com 409 se já existir qualquer usuário cadastrado.
+    """
+    if users_db.count_users() > 0:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Já existem usuários cadastrados")
+    uid = users_db.create_user(
+        body.username, body.full_name, hash_password(body.password), "admin",
+        email=body.email,
+    )
+    users_db.audit(body.username, "admin", "create_user", f"uid={uid} primeiro_usuario=true")
+    return users_db.get_user_by_id(uid)
+
+
 @router.get("/users", response_model=list[UserOut])
 def list_users(_: dict = Depends(require_admin)) -> list[dict]:
     return users_db.list_users()

@@ -27,6 +27,7 @@ import LicencaBloqueada from "./pages/LicencaBloqueada";
 import TrialEsgotado from "./pages/TrialEsgotado";
 import Login from "./pages/Login";
 import PrimeiroAcesso from "./pages/PrimeiroAcesso";
+import PrimeiroUsuario from "./pages/PrimeiroUsuario";
 import { useQuery } from "@tanstack/react-query";
 import { PeriodoProvider } from "./contexts/PeriodoContext";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
@@ -78,6 +79,7 @@ export default function App() {
       <PeriodoProvider>
         <Routes>
           <Route path="/primeiro-acesso" element={<PrimeiroAcesso />} />
+          <Route path="/primeiro-usuario" element={<PrimeiroUsuario />} />
           <Route path="/login" element={<LicencaGuard><Login /></LicencaGuard>} />
           <Route path="/" element={<SetupGuard><LicencaGuard><RequireAuth><Layout /></RequireAuth></LicencaGuard></SetupGuard>}>
             <Route index element={<Dashboard />} />

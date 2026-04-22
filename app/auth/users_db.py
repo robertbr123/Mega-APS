@@ -112,6 +112,11 @@ def get_user_by_id(uid: int) -> dict[str, Any] | None:
         return dict(r) if r else None
 
 
+def count_users() -> int:
+    with _conn() as con:
+        return con.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+
+
 def list_users() -> list[dict]:
     with _conn() as con:
         return [dict(r) for r in con.execute(
