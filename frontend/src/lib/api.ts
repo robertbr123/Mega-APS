@@ -1,7 +1,13 @@
 const BASE = "/api";
 
+// Callback global invocado quando qualquer chamada recebe 402 (licenca invalida)
+// Preenchido pelo LicencaGuard em App.tsx
+export let on402: (() => void) | null = null;
+export function set402Handler(fn: () => void) { on402 = fn; }
+
 async function getJSON<T>(path: string): Promise<T> {
   const res = await fetch(`${BASE}${path}`);
+  if (res.status === 402) { on402?.(); }
   if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${path}`);
   return res.json();
 }

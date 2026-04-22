@@ -31,7 +31,8 @@ import OfflineBloqueado from "./pages/OfflineBloqueado";
 import Login from "./pages/Login";
 import PrimeiroAcesso from "./pages/PrimeiroAcesso";
 import PrimeiroUsuario from "./pages/PrimeiroUsuario";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { set402Handler } from "./lib/api";
 import { PeriodoProvider } from "./contexts/PeriodoContext";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { ToastProvider } from "./contexts/ToastContext";
@@ -44,11 +45,23 @@ function RequireAuth({ children }: { children: JSX.Element }) {
 }
 
 function LicencaGuard({ children }: { children: JSX.Element }) {
-  const { data } = useQuery({
+  const qc = useQueryClient();
+  const { data, refetch } = useQuery({
     queryKey: ["licenca-check"],
     queryFn: async () => (await fetch("/api/licenca/status")).json(),
-    refetchInterval: 2 * 60_000,
+    staleTime: 0,
+    refetchInterval: 60_000,
   });
+
+  // Quando qualquer chamada de API retornar 402, força revalidação imediata
+  useEffect(() => {
+    set402Handler(() => {
+      qc.invalidateQueries({ queryKey: ["licenca-check"] });
+      refetch();
+    });
+    return () => set402Handler(() => {});
+  }, [qc, refetch]);
+
   if (data && data.valido === false) {
     if (data.status === "trial_esgotado") return <TrialEsgotado />;
     if (data.status === "aguardando_aprovacao") return <AguardandoAprovacao />;
