@@ -26,7 +26,10 @@ _WHITELIST_PREFIXES = (
 
 class LicencaMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        path = request.url.path
+        # Usa scope["path"] em vez de request.url.path porque este sub-app é montado
+        # em /api — request.url.path retornaria /api/auth/..., mas scope["path"]
+        # já vem com o prefixo de montagem removido: /auth/...
+        path = request.scope.get("path", request.url.path)
         if path.startswith(_WHITELIST_PREFIXES):
             return await call_next(request)
 

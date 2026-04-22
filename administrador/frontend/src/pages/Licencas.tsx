@@ -2,10 +2,13 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { Plus, Search, Edit, Trash2, Timer, CheckCircle2, AlertCircle, XCircle, Ban, RotateCcw } from "lucide-react";
+import { Plus, Search, Edit, Trash2, Timer, CheckCircle2, AlertCircle, XCircle, Ban, RotateCcw, Clock } from "lucide-react";
 
 function statusBadge(lic: { status: string; trial: boolean; expira_em: string }) {
   const hoje = new Date().toISOString().slice(0, 10);
+  if (lic.status === "aguardando_aprovacao") {
+    return <span className="text-xs px-2 py-0.5 rounded bg-amber-100 text-amber-700 inline-flex items-center gap-1"><Clock className="h-3 w-3"/>Aguardando aprovação</span>;
+  }
   if (lic.status === "suspensa") {
     return <span className="text-xs px-2 py-0.5 rounded bg-slate-200 text-slate-700 inline-flex items-center gap-1"><XCircle className="h-3 w-3"/>Suspensa</span>;
   }
@@ -76,6 +79,7 @@ export default function Licencas() {
           <option value="">Todos status</option>
           <option value="ativa">Ativas</option>
           <option value="suspensa">Suspensas</option>
+          <option value="aguardando_aprovacao">Aguardando aprovação</option>
         </select>
       </div>
 
@@ -141,6 +145,12 @@ export default function Licencas() {
                           onClick={() => reativar.mutate(lic.id)}
                           className="p-1.5 rounded hover:bg-emerald-100 text-emerald-600" title="Reativar">
                           <RotateCcw className="h-4 w-4" />
+                        </button>
+                      ) : lic.status === "aguardando_aprovacao" ? (
+                        <button
+                          onClick={() => reativar.mutate(lic.id)}
+                          className="p-1.5 rounded hover:bg-emerald-100 text-emerald-600" title="Aprovar e ativar licença">
+                          <CheckCircle2 className="h-4 w-4" />
                         </button>
                       ) : null}
                       <button

@@ -40,7 +40,7 @@ export type Licenca = {
   cliente_nome: string;
   email_contato: string | null;
   telefone: string | null;
-  status: "ativa" | "suspensa";
+  status: "ativa" | "suspensa" | "aguardando_aprovacao";
   trial: boolean;
   expira_em: string;
   modulos: string[];

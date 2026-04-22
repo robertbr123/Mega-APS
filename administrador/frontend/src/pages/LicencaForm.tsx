@@ -145,6 +145,7 @@ export default function LicencaForm() {
               className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
               <option value="ativa">Ativa</option>
               <option value="suspensa">Suspensa</option>
+              <option value="aguardando_aprovacao">Aguardando aprovação</option>
             </select>
           </div>
           <div>

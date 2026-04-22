@@ -154,17 +154,69 @@ def _precisa_setup() -> bool:
 
 
 def _cmd_existe(nome: str) -> bool:
-    """Verifica se um comando está disponível no PATH."""
+    """Verifica se um comando está disponível no PATH (excluindo stubs da Microsoft Store)."""
     try:
-        subprocess.run(
-            ["where", nome],
-            capture_output=True, creationflags=CREATE_NO_WINDOW,
-        )
-        # where retorna 0 se encontrado
-        r = subprocess.run(["where", nome], capture_output=True, creationflags=CREATE_NO_WINDOW)
-        return r.returncode == 0
+        r = subprocess.run(["where", nome], capture_output=True, text=True,
+                           creationflags=CREATE_NO_WINDOW)
+        if r.returncode != 0:
+            return False
+        # Ignora o stub da Microsoft Store (abre a loja, não roda de verdade)
+        paths = [p.strip() for p in r.stdout.strip().splitlines() if p.strip()]
+        real_paths = [p for p in paths if "WindowsApps" not in p]
+        return len(real_paths) > 0
     except Exception:
         return False
+
+
+def _python_exe() -> str:
+    """Retorna o caminho completo do python.exe real (não o stub da Store).
+    Tenta: where python → filtra WindowsApps → testa --version.
+    Fallback: caminhos padrão de instalação.
+    """
+    # 1. Procura via where, excluindo stubs
+    try:
+        r = subprocess.run(["where", "python"], capture_output=True, text=True,
+                           creationflags=CREATE_NO_WINDOW)
+        if r.returncode == 0:
+            for p in r.stdout.strip().splitlines():
+                p = p.strip()
+                if not p or "WindowsApps" in p:
+                    continue
+                # Verifica que roda de verdade
+                try:
+                    v = subprocess.run([p, "--version"], capture_output=True,
+                                       creationflags=CREATE_NO_WINDOW, timeout=10)
+                    if v.returncode == 0:
+                        return p
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+    # 2. Caminhos padrão de instalação
+    candidatos = [
+        r"C:\Program Files\Python312\python.exe",
+        r"C:\Program Files\Python311\python.exe",
+        r"C:\Program Files\Python313\python.exe",
+    ]
+    # Instalação por usuário
+    appdata = os.environ.get("LOCALAPPDATA", "")
+    if appdata:
+        for v in ("Python312", "Python311", "Python313"):
+            candidatos.append(os.path.join(appdata, "Programs", "Python", v, "python.exe"))
+
+    for c in candidatos:
+        if Path(c).exists():
+            try:
+                r = subprocess.run([c, "--version"], capture_output=True,
+                                   creationflags=CREATE_NO_WINDOW, timeout=10)
+                if r.returncode == 0:
+                    return c
+            except Exception:
+                pass
+
+    # 3. Último recurso: espera estar no PATH mesmo assim
+    return "python"
 
 
 def _instalar_python() -> bool:
@@ -176,7 +228,7 @@ def _instalar_python() -> bool:
     installer = Path(os.environ.get("TEMP", "C:\\Temp")) / "python_installer.exe"
 
     ret = _run_silencioso(
-        ["cmd", "/c", f'curl -L -o "{installer}" "{url}"'],
+        ["curl", "-L", "-o", str(installer), url],
         cwd=ROOT, log=LOGS / "setup.log",
     )
     if ret != 0 or not installer.exists():
@@ -213,7 +265,7 @@ def _instalar_nodejs() -> bool:
     installer = Path(os.environ.get("TEMP", "C:\\Temp")) / "node_installer.msi"
 
     ret = _run_silencioso(
-        ["cmd", "/c", f'curl -L -o "{installer}" "{url}"'],
+        ["curl", "-L", "-o", str(installer), url],
         cwd=ROOT, log=LOGS / "setup.log",
     )
     if ret != 0 or not installer.exists():
@@ -277,11 +329,12 @@ def _garantir_dependencias_sistema() -> bool:
         if not _instalar_python():
             return False
         _recarregar_path()
-        if not _cmd_existe("python"):
-            # PATH ainda não atualizado — adiciona manualmente o caminho padrão
-            os.environ["PATH"] = r"C:\Program Files\Python312;" + \
-                                  r"C:\Program Files\Python312\Scripts;" + \
-                                  os.environ.get("PATH", "")
+        # Adiciona caminhos padrão explicitamente
+        os.environ["PATH"] = (
+            r"C:\Program Files\Python312;"
+            r"C:\Program Files\Python312\Scripts;"
+            + os.environ.get("PATH", "")
+        )
 
     if precisa_node:
         if not _instalar_nodejs():
@@ -300,8 +353,10 @@ def _fazer_setup() -> bool:
 
     # 1. pip install
     _log("pip install requirements.txt")
+    py = _python_exe()
+    _log(f"Usando Python: {py}")
     ret = _run_silencioso(
-        ["python", "-m", "pip", "install", "-r", str(ROOT / "requirements.txt"), "--quiet"],
+        [py, "-m", "pip", "install", "-r", str(ROOT / "requirements.txt"), "--quiet"],
         cwd=ROOT, log=LOGS / "setup.log",
     )
     if ret != 0:
@@ -309,21 +364,7 @@ def _fazer_setup() -> bool:
         _notificar("Mega APS — Erro", "Falha ao instalar dependências Python.\nVeja logs/setup.log", 3)
         return False
 
-    # 2. npm install
-    _log("npm install (frontend)")
-    ret = _npm(["install", "--no-fund", "--no-audit"], ROOT / "frontend", LOGS / "setup.log")
-    if ret != 0:
-        _log(f"ERRO npm install (código {ret})")
-        _notificar("Mega APS — Erro", "Falha no npm install.\nVeja logs/setup.log", 3)
-        return False
-
-    # 3. npm build
-    _log("npm run build (frontend)")
-    ret = _npm(["run", "build"], ROOT / "frontend", LOGS / "setup.log")
-    if ret != 0:
-        _log(f"ERRO npm build (código {ret})")
-        _notificar("Mega APS — Erro", "Falha no build do frontend.\nVeja logs/setup.log", 3)
-        return False
+    # 2. (npm não é mais necessário: frontend/dist é servido diretamente pelo FastAPI)
 
     SETUP_DONE_FILE.write_text("ok", encoding="utf-8")
     _log("Setup concluído com sucesso.")
@@ -337,7 +378,7 @@ def main() -> None:
     # Já rodando? Só abre o navegador.
     if _porta_em_uso(8080):
         _log("Já rodando — abrindo navegador.")
-        webbrowser.open("http://localhost:5173")
+        webbrowser.open("http://localhost:8080")
         return
 
     # Garante Python e Node.js instalados no sistema
@@ -353,138 +394,27 @@ def main() -> None:
     _log("Iniciando serviços...")
     _notificar("Mega APS", "Iniciando... o navegador abrirá em instantes.", 1)
 
-    # Inicia API
+    # Inicia API (também serve o frontend estático)
+    py = _python_exe()
+    _log(f"Python executável: {py}")
     proc_api = _iniciar_background(
-        ["python", "-m", "uvicorn", "app.api.main:app",
+        [py, "-m", "uvicorn", "app.api.main:app",
          "--host", "127.0.0.1", "--port", "8080"],
         cwd=ROOT, log=API_LOG,
     )
     _log(f"API iniciada (PID {proc_api.pid})")
 
-    time.sleep(3)
-
-    # Inicia Frontend
-    proc_front = _npm(
-        ["run", "start"],
-        cwd=ROOT / "frontend",
-        log=FRONT_LOG,
-        aguardar=False,
-    )
-    _log(f"Frontend iniciado (PID {proc_front.pid})")
-
     # Salva marcador
     with open(PID_FILE, "w", encoding="utf-8") as f:
-        f.write(f"api={proc_api.pid}\nfrontend={proc_front.pid}\n")
+        f.write(f"api={proc_api.pid}\n")
 
-    # Aguarda frontend subir (max 30s)
+    # Aguarda API subir (max 30s)
     for _ in range(30):
-        if _porta_em_uso(5173):
+        if _porta_em_uso(8080):
             break
         time.sleep(1)
-    webbrowser.open("http://localhost:5173")
+    webbrowser.open("http://localhost:8080")
     _log("Navegador aberto. Sistema pronto.")
-
-
-if __name__ == "__main__":
-    main()
-
-
-LOGS = ROOT / "logs"
-PID_FILE = ROOT / "mega-aps.pid"
-API_LOG = LOGS / "api.log"
-FRONT_LOG = LOGS / "frontend.log"
-INICIO_LOG = LOGS / "inicio.log"
-
-# Flags Windows para subprocesso sem janela
-CREATE_NO_WINDOW = 0x08000000
-DETACHED_PROCESS = 0x00000008
-FLAGS = CREATE_NO_WINDOW | DETACHED_PROCESS
-
-
-def ja_rodando() -> bool:
-    """Verifica se já há processo nas portas 8080 ou 5173."""
-    try:
-        result = subprocess.run(
-            ["netstat", "-ano"],
-            capture_output=True, text=True, creationflags=CREATE_NO_WINDOW
-        )
-        linhas = result.stdout
-        porta8080 = ":8080 " in linhas and "LISTENING" in linhas
-        return porta8080
-    except Exception:
-        return False
-
-
-def iniciar_processo(cmd: list[str], cwd: Path, log: Path) -> subprocess.Popen:
-    log_file = open(log, "a", encoding="utf-8")
-    return subprocess.Popen(
-        cmd,
-        cwd=str(cwd),
-        stdout=log_file,
-        stderr=log_file,
-        stdin=subprocess.DEVNULL,
-        creationflags=FLAGS,
-    )
-
-
-def main():
-    if ja_rodando():
-        # Já está rodando — apenas abre o navegador
-        webbrowser.open("http://localhost:5173")
-        return
-
-    LOGS.mkdir(exist_ok=True)
-
-    # Garante que o build do frontend existe
-    dist = ROOT / "frontend" / "dist"
-    if not dist.exists():
-        build_log = open(LOGS / "build.log", "a", encoding="utf-8")
-        proc = subprocess.run(
-            ["cmd", "/c", "npm install --no-fund --no-audit && npm run build"],
-            cwd=str(ROOT / "frontend"),
-            stdout=build_log, stderr=build_log, stdin=subprocess.DEVNULL,
-            creationflags=CREATE_NO_WINDOW,
-        )
-        build_log.close()
-        if proc.returncode != 0:
-            return  # falha silenciosa — log em logs/build.log
-
-    # Inicia API Python
-    proc_api = iniciar_processo(
-        ["python", "-m", "uvicorn", "app.api.main:app",
-         "--host", "127.0.0.1", "--port", "8080"],
-        cwd=ROOT,
-        log=API_LOG,
-    )
-
-    # Aguarda API subir
-    time.sleep(3)
-
-    # Inicia Frontend Vite (preview)
-    proc_front = iniciar_processo(
-        ["npm", "run", "start"],
-        cwd=ROOT / "frontend",
-        log=FRONT_LOG,
-    )
-
-    # Registra início
-    from datetime import datetime
-    with open(INICIO_LOG, "a", encoding="utf-8") as f:
-        f.write(f"{datetime.now()} — MegaAPS.exe iniciado (API PID {proc_api.pid}, Front PID {proc_front.pid})\n")
-
-    with open(PID_FILE, "w", encoding="utf-8") as f:
-        f.write(f"api={proc_api.pid}\nfrontend={proc_front.pid}\n")
-
-    # Aguarda frontend subir (max 30s)
-    for _ in range(30):
-        try:
-            result = subprocess.run(["netstat","-ano"], capture_output=True, text=True, creationflags=CREATE_NO_WINDOW)
-            if ":5173 " in result.stdout and "LISTENING" in result.stdout:
-                break
-        except Exception:
-            pass
-        time.sleep(1)
-    webbrowser.open("http://localhost:5173")
 
 
 if __name__ == "__main__":
