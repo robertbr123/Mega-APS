@@ -1,4 +1,5 @@
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { useState, useEffect } from "react";
 import Layout from "./components/Layout";
 import Dashboard from "./pages/Dashboard";
 import ComponentePage from "./pages/ComponentePage";
@@ -60,13 +61,39 @@ function LicencaGuard({ children }: { children: JSX.Element }) {
 
 function SetupGuard({ children }: { children: JSX.Element }) {
   const loc = useLocation();
-  const { data } = useQuery({
-    queryKey: ["licenca-check"],
-    queryFn: async () => (await fetch("/api/licenca/status")).json(),
-    staleTime: 5 * 60_000,
-  });
-  if (data && data.setup_completo === false && loc.pathname !== "/primeiro-acesso")
+  // null = ainda carregando, true/false = valor real
+  const [setupCompleto, setSetupCompleto] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let cancelado = false;
+    // Timeout de segurança: após 4s assume que está ok e segue em frente
+    const timer = setTimeout(() => { if (!cancelado) setSetupCompleto(true); }, 4000);
+
+    fetch("/api/licenca/status")
+      .then(r => r.json())
+      .then(d => { if (!cancelado) setSetupCompleto(d?.setup_completo !== false ? true : false); })
+      .catch(() => { if (!cancelado) setSetupCompleto(true); }) // erro = assume ok
+      .finally(() => clearTimeout(timer));
+
+    return () => { cancelado = true; clearTimeout(timer); };
+  }, []);
+
+  if (setupCompleto === null) {
+    return (
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", background: "#f8fafc" }}>
+        <div style={{ textAlign: "center", color: "#64748b", fontFamily: "sans-serif" }}>
+          <div style={{ fontSize: 32, marginBottom: 12 }}>⚕</div>
+          <div>Carregando Mega APS...</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!setupCompleto &&
+      loc.pathname !== "/primeiro-acesso" &&
+      loc.pathname !== "/primeiro-usuario")
     return <Navigate to="/primeiro-acesso" replace />;
+
   return children;
 }
 
@@ -85,7 +112,7 @@ export default function App() {
         <Routes>
           <Route path="/primeiro-acesso" element={<PrimeiroAcesso />} />
           <Route path="/primeiro-usuario" element={<PrimeiroUsuario />} />
-          <Route path="/login" element={<LicencaGuard><Login /></LicencaGuard>} />
+          <Route path="/login" element={<SetupGuard><LicencaGuard><Login /></LicencaGuard></SetupGuard>} />
           <Route path="/" element={<SetupGuard><LicencaGuard><RequireAuth><Layout /></RequireAuth></LicencaGuard></SetupGuard>}>
             <Route index element={<Dashboard />} />
             <Route path="isf" element={<Navigate to="/comp/ISF" replace />} />

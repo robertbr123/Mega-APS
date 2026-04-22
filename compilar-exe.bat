@@ -38,9 +38,9 @@ xcopy /s /q /y app build\armored\app\ >nul 2>&1
 :: Compila com codigo ofuscado
 echo  Compilando com PyInstaller (codigo ofuscado)...
 if exist icone.ico (
-    pyinstaller --onefile --noconsole --name MegaAPS --icon "%~dp0icone.ico" --distpath . --workpath build\_pyinstaller --specpath build\_pyinstaller build\armored\launcher.py
+    pyinstaller --onefile --noconsole --name MegaAPS --icon "%~dp0icone.ico" --distpath . --workpath build\_pyinstaller --specpath build\_pyinstaller --hidden-import ctypes --hidden-import ctypes.wintypes --hidden-import subprocess --hidden-import webbrowser --hidden-import winreg build\armored\launcher.py
 ) else (
-    pyinstaller --onefile --noconsole --name MegaAPS --distpath . --workpath build\_pyinstaller --specpath build\_pyinstaller build\armored\launcher.py
+    pyinstaller --onefile --noconsole --name MegaAPS --distpath . --workpath build\_pyinstaller --specpath build\_pyinstaller --hidden-import ctypes --hidden-import ctypes.wintypes --hidden-import subprocess --hidden-import webbrowser --hidden-import winreg build\armored\launcher.py
 )
 goto :verificar
 
@@ -48,9 +48,9 @@ goto :verificar
 :: Compila sem ofuscacao (fallback)
 echo  Compilando com PyInstaller (sem ofuscacao)...
 if exist icone.ico (
-    pyinstaller --onefile --noconsole --name MegaAPS --icon "%~dp0icone.ico" --distpath . --workpath build\_pyinstaller --specpath build\_pyinstaller launcher.py
+    pyinstaller --onefile --noconsole --name MegaAPS --icon "%~dp0icone.ico" --distpath . --workpath build\_pyinstaller --specpath build\_pyinstaller --hidden-import ctypes --hidden-import ctypes.wintypes --hidden-import subprocess --hidden-import webbrowser --hidden-import winreg launcher.py
 ) else (
-    pyinstaller --onefile --noconsole --name MegaAPS --distpath . --workpath build\_pyinstaller --specpath build\_pyinstaller launcher.py
+    pyinstaller --onefile --noconsole --name MegaAPS --distpath . --workpath build\_pyinstaller --specpath build\_pyinstaller --hidden-import ctypes --hidden-import ctypes.wintypes --hidden-import subprocess --hidden-import webbrowser --hidden-import winreg launcher.py
 )
 
 :verificar
