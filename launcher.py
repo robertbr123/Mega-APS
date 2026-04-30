@@ -399,7 +399,7 @@ def main() -> None:
     _log(f"Python executável: {py}")
     proc_api = _iniciar_background(
         [py, "-m", "uvicorn", "app.api.main:app",
-         "--host", "127.0.0.1", "--port", "8080"],
+         "--host", "0.0.0.0", "--port", "8080"],
         cwd=ROOT, log=API_LOG,
     )
     _log(f"API iniciada (PID {proc_api.pid})")
