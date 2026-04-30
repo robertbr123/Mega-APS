@@ -17,6 +17,7 @@ from app.admin import mvs
 from fastapi.responses import Response
 from app.api.routes_auth import router as auth_router
 from app.api.routes_painel import router as painel_router
+from app.api import painel_eventos as _painel_eventos
 from app.auth.deps import require_read, require_admin, current_user
 from app.auth import users_db
 from app.auth.scope import user_scope, filtrar_linhas, paginar
@@ -437,6 +438,8 @@ def ind_cache_recalcular(ano: int, quadrimestre: int) -> dict:
                  "isf_final": isf_final, "qt_indicadores": len(notas), "escopo": None}
         _cd_local.set_(f"isf_lista:{ano}:{quadrimestre}", lista)
 
+    _painel_eventos.publish("indicadores", {"ano": ano, "quadrimestre": quadrimestre})
+    _painel_eventos.publish("alertas", {})
     return {"ok": True, "periodo": f"{ano}/Q{quadrimestre}", "erros": erros}
 
 

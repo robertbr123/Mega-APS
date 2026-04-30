@@ -90,6 +90,13 @@ def _calcular_periodo(ano: int, quadrimestre: int, forcar: bool = False) -> dict
         "warmup %d/Q%d: %d calculados, %d pulados, %d erros, %dms",
         ano, quadrimestre, len(calculados), len(pulados), len(erros), ms,
     )
+    # Notifica o painel (SSE) que os indicadores foram recalculados
+    try:
+        from app.api import painel_eventos
+        painel_eventos.publish("indicadores", {"ano": ano, "quadrimestre": quadrimestre, "calculados": len(calculados)})
+        painel_eventos.publish("alertas", {})
+    except Exception:
+        pass
     return {"calculados": calculados, "pulados": pulados, "erros": erros, "ms": ms}
 
 

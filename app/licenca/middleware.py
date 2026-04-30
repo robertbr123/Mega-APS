@@ -23,6 +23,7 @@ _WHITELIST_PREFIXES = (
     "/redoc",
     "/painel/config-publica",
     "/painel/logo",
+    "/painel/eventos",
 )
 
 

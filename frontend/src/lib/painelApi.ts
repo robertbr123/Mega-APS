@@ -115,6 +115,21 @@ export type CadastroResumo = {
   diabeticos: number;
 };
 
+export type BpaMes = {
+  mes: string;
+  totais: { atendimentos_medicos: number; atendimentos_odonto: number; visitas_acs: number; total: number };
+  hoje:   { atendimentos_medicos: number; atendimentos_odonto: number; visitas_acs: number };
+  serie:  { dia: string; fai: number; fao: number; fvd: number }[];
+  top_procedimentos: { proced: string; qt: number }[];
+  top_ubs: { ubs: string; qt: number }[];
+};
+
+export type MapaHoje = {
+  total: number;
+  pontos: { lat: number; lon: number; ubs: string | null }[];
+  top_ubs: { ubs: string; qt: number }[];
+};
+
 export type TendenciaPonto = {
   ano: number;
   quadrimestre: number;
@@ -133,6 +148,8 @@ export const painelApi = {
   alertas:       () => get<{ alertas: Alerta[] }>("/painel/alertas"),
   visitasHoje:   () => get<VisitasHoje>("/painel/visitas-hoje"),
   cadastroResumo:() => get<CadastroResumo>("/painel/cadastro-resumo"),
+  mapaHoje:      () => get<MapaHoje>("/painel/mapa-hoje"),
+  bpaMes:        () => get<BpaMes>("/painel/bpa-mes"),
   tendencia:     (a: number, q: number) => get<{ serie: TendenciaPonto[] }>(`/painel/tendencia/${a}/${q}`),
   municipio:     () => get<{ ibge: string; nome: string; populacao: number }>("/municipio", false),
 };

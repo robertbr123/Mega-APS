@@ -1,17 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, ReferenceLine,
+  ResponsiveContainer, LineChart, Line, BarChart, Bar, Legend,
+  XAxis, YAxis, Tooltip, CartesianGrid, ReferenceLine,
   RadialBarChart, RadialBar, PolarAngleAxis,
 } from "recharts";
 import {
   Activity, Heart, Smile, UsersRound, Link2, AlertTriangle, TrendingUp, TrendingDown,
   CheckCircle2, MapPin, Trophy, Medal, Volume2, VolumeX, Wifi, WifiOff,
+  Stethoscope, Sun, Moon,
 } from "lucide-react";
+import { MapContainer, TileLayer, CircleMarker, Tooltip as LTooltip } from "react-leaflet";
+import "leaflet/dist/leaflet.css";
 import {
   painelApi, captureTokenFromUrl, getPainelToken,
   type PainelConfig, type Resumo, type RankingItem, type Alerta,
-  type VisitasHoje, type CadastroResumo, type TendenciaPonto,
+  type VisitasHoje, type CadastroResumo, type TendenciaPonto, type MapaHoje, type BpaMes,
 } from "@/lib/painelApi";
 import { tocar, unlockSom } from "@/lib/painelSom";
 import { fmtInt, fmtPct } from "@/lib/utils";
@@ -45,6 +49,34 @@ function useRotacao(qtCenas: number, intervalMs: number) {
     return () => clearInterval(t);
   }, [qtCenas, intervalMs]);
   return [idx, setIdx] as const;
+}
+
+/* ───────────────────── Tema (auto: 18h–6h escuro) ───────────────────── */
+type Tema = "auto" | "claro" | "escuro";
+function useTema(modo: Tema): "claro" | "escuro" {
+  const [, force] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => force(x => x + 1), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  if (modo === "claro") return "claro";
+  if (modo === "escuro") return "escuro";
+  const h = new Date().getHours();
+  return (h >= 18 || h < 6) ? "escuro" : "claro";
+}
+
+/* ───────────────────── SSE — eventos do servidor ───────────────────── */
+function useEventosSse(onEvento: (tipo: string) => void, ativo: boolean) {
+  useEffect(() => {
+    if (!ativo) return;
+    const t = getPainelToken();
+    const url = `/api/painel/eventos${t ? `?t=${encodeURIComponent(t)}` : ""}`;
+    const es = new EventSource(url);
+    const handler = (tipo: string) => () => onEvento(tipo);
+    ["indicadores", "alertas", "visitas", "bpa"].forEach(tipo => es.addEventListener(tipo, handler(tipo)));
+    es.onerror = () => { /* EventSource reconecta sozinho */ };
+    return () => es.close();
+  }, [ativo, onEvento]);
 }
 
 /* ───────────────────── Relógio ao vivo ───────────────────── */
@@ -144,58 +176,70 @@ function CenaResumo({ resumo, cad, visitas, cfg }: {
   const cor = cfg?.tema_cor || "#005f3a";
   const cor2 = cfg?.tema_cor2 || "#0066b3";
   const delta = resumo?.delta_isf ?? 0;
+  const isf = resumo?.isf_final ?? 0;
+  const corNota = isf >= 7 ? "#10b981" : isf >= 5 ? "#f59e0b" : "#dc2626";
   return (
     <div className="painel-fade-in grid grid-cols-12 gap-6 p-10 h-full">
-      <div className="col-span-12 grid grid-cols-4 gap-6">
-        <Card className="p-6"><KpiBig icon={CheckCircle2} cor={cor}
+      {/* HERO — Nota ISF do quadrimestre, dominante */}
+      <Card className="col-span-5 p-8 flex flex-col items-center justify-center relative overflow-hidden"
+        style={{ background: `linear-gradient(135deg, ${cor}08 0%, ${cor2}10 100%)` }}>
+        <div className="absolute top-4 right-4 text-xs uppercase tracking-widest font-bold text-slate-400">
+          ISF · Previne Brasil
+        </div>
+        <div className="text-base text-slate-500 uppercase tracking-wider mb-2">
+          Nota final do quadrimestre {resumo?.ano}/Q{resumo?.quadrimestre}
+        </div>
+        <div className="painel-pulse rounded-full p-2">
+          <div className="painel-num-tabular font-extrabold leading-none" style={{ color: corNota, fontSize: "12rem" }}>
+            {isf.toFixed(2)}
+          </div>
+        </div>
+        <div className="text-2xl text-slate-500 mt-1">de 10,00</div>
+        <div className={`mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-full text-lg font-bold painel-num-tabular ${delta >= 0 ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}`}>
+          {delta >= 0 ? <TrendingUp className="h-5 w-5" /> : <TrendingDown className="h-5 w-5" />}
+          {delta >= 0 ? "+" : ""}{delta.toFixed(2)}
+          <span className="text-sm font-normal opacity-80">vs. {resumo?.periodo_anterior?.ano}/Q{resumo?.periodo_anterior?.quadrimestre}</span>
+        </div>
+      </Card>
+
+      {/* KPIs secundários, lado direito */}
+      <div className="col-span-7 grid grid-cols-2 grid-rows-2 gap-5">
+        <Card className="p-5"><KpiBig icon={CheckCircle2} cor={cor}
           label="Metas atingidas"
           value={`${resumo?.atingidos ?? 0}/${resumo?.qt_indicadores ?? 0}`}
           sub={`${fmtPct(resumo?.pct_atingidos ?? 0, 0)} dos indicadores`} /></Card>
-        <Card className="p-6">
-          <div className="flex items-center gap-5">
-            <div className="h-20 w-20 rounded-2xl flex items-center justify-center" style={{ background: `${cor2}15`, color: cor2 }}>
-              {delta >= 0 ? <TrendingUp className="h-10 w-10" /> : <TrendingDown className="h-10 w-10" />}
-            </div>
-            <div>
-              <div className="text-base text-slate-500 uppercase tracking-wider">ISF do quadrimestre</div>
-              <div className="text-6xl font-bold painel-num-tabular leading-none mt-1" style={{ color: cor2 }}>
-                {(resumo?.isf_final ?? 0).toFixed(2)}
-              </div>
-              <div className={`text-sm mt-1 ${delta >= 0 ? "text-emerald-700" : "text-rose-700"} painel-num-tabular`}>
-                {delta >= 0 ? "▲" : "▼"} {Math.abs(delta).toFixed(2)} vs. {resumo?.periodo_anterior?.ano}/Q{resumo?.periodo_anterior?.quadrimestre}
-              </div>
-            </div>
-          </div>
-        </Card>
-        <Card className="p-6"><KpiBig icon={UsersRound} cor="#7c3aed"
+        <Card className="p-5"><KpiBig icon={UsersRound} cor="#7c3aed"
           label="Cidadãos cadastrados"
           value={fmtInt(cad?.cidadaos)}
           sub={`${fmtInt(cad?.gestantes)} gestantes ativas`} /></Card>
-        <Card className="p-6"><KpiBig icon={MapPin} cor="#ea580c"
-          label="Visitas ACS hoje"
+        <Card className="p-5"><KpiBig icon={MapPin} cor="#ea580c"
+          label="Visitas ACS"
           value={fmtInt(visitas?.hoje)}
           sub={`${fmtInt(visitas?.acs_ativos_hoje)} ACS ativos · ${fmtInt(visitas?.trinta_dias)} em 30 dias`} /></Card>
+        <Card className="p-5"><KpiBig icon={Heart} cor="#dc2626"
+          label="Hipertensos · Diabéticos"
+          value={`${fmtInt(cad?.hipertensos)} · ${fmtInt(cad?.diabeticos)}`}
+          sub="em acompanhamento" /></Card>
       </div>
 
-      <div className="col-span-12 grid grid-cols-5 gap-6">
+      {/* Componentes — gauges */}
+      <div className="col-span-12 grid grid-cols-5 gap-5">
         {(resumo?.componentes ?? []).map((c) => {
           const Ic = ICONS[c.componente] || Activity;
-          const total = c.qt || 1;
-          const pct = (c.atingidos / total) * 100;
           const valor = c.media || 0;
           return (
-            <Card key={c.componente} className="p-6 flex flex-col items-center painel-fade-in">
-              <div className="flex items-center gap-2 mb-3">
-                <Ic className="h-6 w-6" style={{ color: cor }} />
-                <span className="text-base font-semibold text-slate-700">{NOMES[c.componente] || c.componente}</span>
+            <Card key={c.componente} className="p-4 flex flex-col items-center painel-fade-in">
+              <div className="flex items-center gap-2 mb-2">
+                <Ic className="h-5 w-5" style={{ color: cor }} />
+                <span className="text-sm font-semibold text-slate-700 truncate">{NOMES[c.componente] || c.componente}</span>
               </div>
               <Gauge valor={valor} meta={70} cor={cor} />
-              <div className="mt-3 text-sm text-slate-600">
+              <div className="mt-2 text-xs text-slate-600">
                 <span className="font-bold painel-num-tabular" style={{ color: cor }}>{c.atingidos}</span>
-                <span className="text-slate-400"> / {c.qt}</span>
-                <span className="text-slate-500"> indicadores na meta</span>
+                <span className="text-slate-400">/{c.qt}</span>
+                <span className="text-slate-500"> na meta · </span>
+                <span className="painel-num-tabular text-slate-500">nota {c.nota.toFixed(2)}</span>
               </div>
-              <div className="text-xs text-slate-400 mt-1 painel-num-tabular">nota média: {c.nota.toFixed(2)}</div>
             </Card>
           );
         })}
@@ -375,6 +419,148 @@ function CenaTendencia({ serie, cfg }: { serie?: TendenciaPonto[]; cfg?: PainelC
   );
 }
 
+/* ───────────────────── Cena 6 — Mapa de visitas hoje ───────────────────── */
+function CenaMapa({ mapa, cfg }: { mapa?: MapaHoje; cfg?: PainelConfig }) {
+  const cor = cfg?.tema_cor || "#005f3a";
+  const cor2 = cfg?.tema_cor2 || "#0066b3";
+  const pontos = mapa?.pontos ?? [];
+  // Centro: média dos pontos, fallback Brasil-centro
+  const center: [number, number] = useMemo(() => {
+    if (pontos.length === 0) return [-15.78, -47.93];
+    const lat = pontos.reduce((s, p) => s + (p.lat || 0), 0) / pontos.length;
+    const lon = pontos.reduce((s, p) => s + (p.lon || 0), 0) / pontos.length;
+    return [lat, lon];
+  }, [pontos]);
+
+  return (
+    <div className="painel-fade-in p-10 h-full grid grid-cols-12 gap-6">
+      <Card className="col-span-8 p-2 overflow-hidden">
+        <div className="flex items-center gap-3 px-6 py-3">
+          <MapPin className="h-7 w-7" style={{ color: cor }} />
+          <h2 className="text-2xl font-bold text-slate-800">Visitas ACS — em tempo real (hoje)</h2>
+          <span className="ml-auto text-base font-semibold painel-num-tabular px-3 py-1 rounded-full text-white" style={{ background: cor }}>
+            {fmtInt(mapa?.total ?? 0)} visitas
+          </span>
+        </div>
+        <div className="h-[calc(100%-60px)] rounded-xl overflow-hidden">
+          {pontos.length > 0 ? (
+            <MapContainer center={center} zoom={13} scrollWheelZoom={false} dragging={false} zoomControl={false} attributionControl={false} style={{ height: "100%", width: "100%" }}>
+              <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+              {pontos.map((p, i) => (
+                <CircleMarker key={i} center={[p.lat, p.lon]} radius={8} pathOptions={{ color: cor, fillColor: cor, fillOpacity: 0.6, weight: 1 }}>
+                  <LTooltip>{p.ubs || "—"}</LTooltip>
+                </CircleMarker>
+              ))}
+            </MapContainer>
+          ) : (
+            <div className="h-full flex items-center justify-center text-slate-400 text-xl">
+              Nenhuma visita com geolocalização registrada hoje.
+            </div>
+          )}
+        </div>
+      </Card>
+      <div className="col-span-4 grid grid-rows-6 gap-3">
+        <Card className="row-span-1 p-5 flex items-center gap-4">
+          <div className="h-14 w-14 rounded-xl flex items-center justify-center" style={{ background: `${cor}15`, color: cor }}>
+            <MapPin className="h-7 w-7" />
+          </div>
+          <div>
+            <div className="text-xs uppercase tracking-wider text-slate-500">UBS atuando hoje</div>
+            <div className="text-3xl font-bold painel-num-tabular" style={{ color: cor }}>{mapa?.top_ubs.length ?? 0}</div>
+          </div>
+        </Card>
+        <div className="row-span-5 space-y-2 overflow-hidden">
+          <div className="text-sm font-semibold text-slate-600 px-1">Top UBS por visitas hoje</div>
+          {(mapa?.top_ubs ?? []).map((u, i) => {
+            const max = Math.max(...(mapa?.top_ubs ?? []).map(x => x.qt), 1);
+            const w = (u.qt / max) * 100;
+            return (
+              <Card key={i} className="p-3 painel-fade-in">
+                <div className="flex items-center gap-2">
+                  <span className="text-base font-semibold text-slate-700 truncate flex-1">{u.ubs}</span>
+                  <span className="text-2xl font-bold painel-num-tabular" style={{ color: cor2 }}>{fmtInt(u.qt)}</span>
+                </div>
+                <div className="mt-2 h-2 bg-slate-100 rounded-full overflow-hidden">
+                  <div className="painel-bar h-full" style={{ background: cor2, ["--w" as any]: `${w}%`, width: `${w}%` }} />
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ───────────────────── Cena 7 — Produção BPA do mês ───────────────────── */
+function CenaBpa({ bpa, cfg }: { bpa?: BpaMes; cfg?: PainelConfig }) {
+  const cor = cfg?.tema_cor || "#005f3a";
+  const cor2 = cfg?.tema_cor2 || "#0066b3";
+  const data = (bpa?.serie ?? []).map(p => ({
+    dia: p.dia.slice(8, 10),  // só dia do mês
+    Médico: p.fai, Odonto: p.fao, ACS: p.fvd,
+  }));
+  return (
+    <div className="painel-fade-in p-10 h-full grid grid-cols-12 gap-6">
+      <div className="col-span-12 grid grid-cols-4 gap-5">
+        <Card className="p-6"><KpiBig icon={Stethoscope} cor={cor}
+          label="Atendimentos no mês"
+          value={fmtInt(bpa?.totais?.total)}
+          sub={`Hoje: ${fmtInt((bpa?.hoje?.atendimentos_medicos || 0) + (bpa?.hoje?.atendimentos_odonto || 0) + (bpa?.hoje?.visitas_acs || 0))}`} /></Card>
+        <Card className="p-6"><KpiBig icon={Activity} cor="#0ea5e9"
+          label="Atend. médicos"
+          value={fmtInt(bpa?.totais?.atendimentos_medicos)}
+          sub={`Hoje: ${fmtInt(bpa?.hoje?.atendimentos_medicos)}`} /></Card>
+        <Card className="p-6"><KpiBig icon={Smile} cor="#f59e0b"
+          label="Atend. odonto"
+          value={fmtInt(bpa?.totais?.atendimentos_odonto)}
+          sub={`Hoje: ${fmtInt(bpa?.hoje?.atendimentos_odonto)}`} /></Card>
+        <Card className="p-6"><KpiBig icon={MapPin} cor="#7c3aed"
+          label="Visitas ACS"
+          value={fmtInt(bpa?.totais?.visitas_acs)}
+          sub={`Hoje: ${fmtInt(bpa?.hoje?.visitas_acs)}`} /></Card>
+      </div>
+
+      <Card className="col-span-8 p-6">
+        <h3 className="text-xl font-semibold text-slate-800 mb-3">Produção dia-a-dia</h3>
+        <div className="h-[80%]">
+          <ResponsiveContainer>
+            <BarChart data={data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+              <CartesianGrid stroke="#e2e8f0" strokeDasharray="3 3" />
+              <XAxis dataKey="dia" tick={{ fill: "#475569", fontSize: 14 }} />
+              <YAxis tick={{ fill: "#475569", fontSize: 14 }} />
+              <Tooltip />
+              <Legend wrapperStyle={{ fontSize: 14 }} />
+              <Bar dataKey="Médico" stackId="a" fill="#0ea5e9" />
+              <Bar dataKey="Odonto" stackId="a" fill="#f59e0b" />
+              <Bar dataKey="ACS"    stackId="a" fill="#7c3aed" />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </Card>
+
+      <div className="col-span-4 space-y-3 overflow-hidden">
+        <h3 className="text-base font-semibold text-slate-700">Top procedimentos</h3>
+        {(bpa?.top_procedimentos ?? []).slice(0, 6).map((p, i) => {
+          const max = Math.max(...(bpa?.top_procedimentos ?? []).map(x => x.qt), 1);
+          const w = (p.qt / max) * 100;
+          return (
+            <Card key={i} className="p-3 painel-fade-in">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-semibold text-slate-700 truncate flex-1" title={p.proced}>{p.proced}</span>
+                <span className="text-xl font-bold painel-num-tabular" style={{ color: cor }}>{fmtInt(p.qt)}</span>
+              </div>
+              <div className="mt-2 h-2 bg-slate-100 rounded-full overflow-hidden">
+                <div className="painel-bar h-full" style={{ background: cor2, ["--w" as any]: `${w}%`, width: `${w}%` }} />
+              </div>
+            </Card>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /* ───────────────────── Ticker (rodapé) ───────────────────── */
 function Ticker({ alertas, cfg }: { alertas?: Alerta[]; cfg?: PainelConfig }) {
   const cor = cfg?.tema_cor || "#005f3a";
@@ -413,7 +599,10 @@ export default function PainelMonitor() {
   useEffect(() => { captureTokenFromUrl(); }, []);
 
   const temToken = !!getPainelToken();
+  const qc = useQueryClient();
   const [mutado, setMutado] = useState<boolean>(() => localStorage.getItem("painel.mute") === "1");
+  const [temaModo, setTemaModo] = useState<Tema>(() => (localStorage.getItem("painel.tema") as Tema) || "auto");
+  const tema = useTema(temaModo);
   const { ano, q } = periodoAtual();
 
   const cfgQ      = useQuery({ queryKey: ["painel.cfg"],     queryFn: () => painelApi.configPublica(), refetchInterval: 5 * 60 * 1000 });
@@ -425,12 +614,30 @@ export default function PainelMonitor() {
   const visQ      = useQuery({ queryKey: ["painel.vis"],     queryFn: () => painelApi.visitasHoje(),   refetchInterval: 60_000, enabled: temToken });
   const cadQ      = useQuery({ queryKey: ["painel.cad"],     queryFn: () => painelApi.cadastroResumo(),refetchInterval: 10 * 60_000, enabled: temToken });
   const tendQ     = useQuery({ queryKey: ["painel.tend"],    queryFn: () => painelApi.tendencia(ano, q),refetchInterval: 30 * 60_000, enabled: temToken });
+  const mapaQ     = useQuery({ queryKey: ["painel.mapa"],    queryFn: () => painelApi.mapaHoje(),       refetchInterval: 2 * 60_000, enabled: temToken });
+  const bpaQ      = useQuery({ queryKey: ["painel.bpa"],     queryFn: () => painelApi.bpaMes(),         refetchInterval: 5 * 60_000, enabled: temToken });
+
+  /* SSE: invalida queries específicas quando o servidor empurra evento */
+  useEventosSse((tipo) => {
+    if (tipo === "indicadores") {
+      qc.invalidateQueries({ queryKey: ["painel.resumo"] });
+      qc.invalidateQueries({ queryKey: ["painel.inds"] });
+      qc.invalidateQueries({ queryKey: ["painel.rank"] });
+      qc.invalidateQueries({ queryKey: ["painel.tend"] });
+    }
+    if (tipo === "alertas") qc.invalidateQueries({ queryKey: ["painel.alert"] });
+    if (tipo === "visitas") {
+      qc.invalidateQueries({ queryKey: ["painel.vis"] });
+      qc.invalidateQueries({ queryKey: ["painel.mapa"] });
+    }
+    if (tipo === "bpa") qc.invalidateQueries({ queryKey: ["painel.bpa"] });
+  }, temToken);
 
   const cfg = cfgQ.data;
   const intervalo = cfg?.rotacao_ms || 15_000;
 
-  // 5 cenas
-  const [cenaIdx] = useRotacao(5, intervalo);
+  // 7 cenas (resumo, ranking, indicadores, alertas, tendência, mapa, BPA)
+  const [cenaIdx] = useRotacao(7, intervalo);
 
   /* --- Som: detectar transições importantes --- */
   const ultIsfRef = useRef<number | null>(null);
@@ -488,29 +695,44 @@ export default function PainelMonitor() {
     );
   }
 
+  const proxTema: Tema = temaModo === "auto" ? "claro" : temaModo === "claro" ? "escuro" : "auto";
+  const labelTema = temaModo === "auto" ? "Auto" : temaModo === "claro" ? "Claro" : "Escuro";
+
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col" style={{ ["--cor-painel" as any]: cor }}>
+    <div data-painel-tema={tema} className="min-h-screen bg-slate-50 flex flex-col transition-colors duration-700" style={{ ["--cor-painel" as any]: cor }}>
       <Header cfg={cfg} municipio={munQ.data?.nome} online={online} />
 
       <main className="flex-1 relative overflow-hidden">
-        <CenaIndicator qt={5} atual={cenaIdx} cor={cor} />
+        <CenaIndicator qt={7} atual={cenaIdx} cor={cor} />
         {cenaIdx === 0 && <CenaResumo  resumo={resumoQ.data} cad={cadQ.data} visitas={visQ.data} cfg={cfg} />}
         {cenaIdx === 1 && <CenaRanking ranking={rankQ.data?.ranking} cfg={cfg} />}
         {cenaIdx === 2 && <CenaIndicadores inds={indsQ.data?.indicadores} cfg={cfg} />}
         {cenaIdx === 3 && <CenaAlertas alertas={alertasQ.data?.alertas} cfg={cfg} />}
         {cenaIdx === 4 && <CenaTendencia serie={tendQ.data?.serie} cfg={cfg} />}
+        {cenaIdx === 5 && <CenaMapa    mapa={mapaQ.data} cfg={cfg} />}
+        {cenaIdx === 6 && <CenaBpa     bpa={bpaQ.data} cfg={cfg} />}
       </main>
 
       <Ticker alertas={alertasQ.data?.alertas} cfg={cfg} />
 
-      {/* Botão flutuante de mute */}
-      <button
-        onClick={onToggleMute}
-        className="fixed bottom-6 right-6 h-14 w-14 rounded-full shadow-lg border border-slate-200 bg-white flex items-center justify-center hover:bg-slate-50 transition"
-        title={mutado ? "Ativar som" : "Silenciar"}
-      >
-        {mutado ? <VolumeX className="h-6 w-6 text-slate-500" /> : <Volume2 className="h-6 w-6" style={{ color: cor }} />}
-      </button>
+      {/* Botões flutuantes */}
+      <div className="fixed bottom-6 right-6 flex gap-2">
+        <button
+          onClick={() => { localStorage.setItem("painel.tema", proxTema); setTemaModo(proxTema); }}
+          className="h-14 px-4 rounded-full shadow-lg border border-slate-200 bg-white flex items-center gap-2 hover:bg-slate-50 transition"
+          title={`Tema: ${labelTema} (clique para alternar)`}
+        >
+          {tema === "escuro" ? <Moon className="h-5 w-5" style={{ color: cor }} /> : <Sun className="h-5 w-5" style={{ color: cor }} />}
+          <span className="text-xs font-semibold text-slate-600">{labelTema}</span>
+        </button>
+        <button
+          onClick={onToggleMute}
+          className="h-14 w-14 rounded-full shadow-lg border border-slate-200 bg-white flex items-center justify-center hover:bg-slate-50 transition"
+          title={mutado ? "Ativar som" : "Silenciar"}
+        >
+          {mutado ? <VolumeX className="h-6 w-6 text-slate-500" /> : <Volume2 className="h-6 w-6" style={{ color: cor }} />}
+        </button>
+      </div>
     </div>
   );
 }

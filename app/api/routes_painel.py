@@ -10,12 +10,13 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.security import OAuth2PasswordBearer
 from jose import jwt
 
 from app import config_store
+from app.api import painel_eventos
 from app.auth.deps import require_admin
 from app.auth.security import ALGORITHM, SECRET_KEY, decode_token
 from app.auth.users_db import get_user
@@ -163,9 +164,12 @@ def resumo(ano: int, quadrimestre: int, _u=Depends(painel_access)) -> dict:
     atingidos = sum(1 for i in inds if i.get("atingiu_meta"))
     total = len(inds)
 
-    # Período anterior para tendência
+    # Período anterior para tendência (calcula sob demanda se não houver cache)
     a_ant, q_ant = _periodo_anterior(ano, quadrimestre)
-    lista_ant = _isf_lista_cidade(a_ant, q_ant)
+    try:
+        lista_ant = _calcular_isf_periodo(a_ant, q_ant)
+    except Exception:
+        lista_ant = {"isf_final": 0.0, "indicadores": []}
     inds_ant = [i for i in lista_ant.get("indicadores", []) if "erro" not in i]
     isf_ant = lista_ant.get("isf_final", 0.0)
 
@@ -279,19 +283,31 @@ def get_alertas(_u=Depends(painel_access)) -> dict:
 
 @router.get("/visitas-hoje")
 def visitas_hoje(_u=Depends(painel_access)) -> dict:
-    """Contagem de visitas ACS hoje + total nos últimos 30 dias (para meter contexto)."""
+    """Contagem de visitas ACS no último dia com dados (e-SUS dump pode estar D-1).
+
+    Usa MAX(dt_registro <= CURRENT_DATE) como "hoje" para o painel.
+    """
     r = query("""
+        WITH data_ref AS (
+          SELECT MAX(t.dt_registro) AS d
+          FROM tb_fat_visita_domiciliar vd
+          JOIN tb_dim_tempo t ON t.co_seq_dim_tempo = vd.co_dim_tempo
+          WHERE t.dt_registro <= CURRENT_DATE
+        )
         SELECT
-          SUM(CASE WHEN t.dt_registro = CURRENT_DATE THEN 1 ELSE 0 END) AS hoje,
-          SUM(CASE WHEN t.dt_registro >= CURRENT_DATE - INTERVAL '7 days'  THEN 1 ELSE 0 END) AS sete_dias,
-          SUM(CASE WHEN t.dt_registro >= CURRENT_DATE - INTERVAL '30 days' THEN 1 ELSE 0 END) AS trinta_dias,
-          COUNT(DISTINCT CASE WHEN t.dt_registro = CURRENT_DATE THEN vd.co_dim_profissional END) AS acs_hoje
+          (SELECT d FROM data_ref) AS data_ref,
+          SUM(CASE WHEN t.dt_registro = (SELECT d FROM data_ref) THEN 1 ELSE 0 END) AS hoje,
+          SUM(CASE WHEN t.dt_registro >= (SELECT d FROM data_ref) - INTERVAL '7 days'  THEN 1 ELSE 0 END) AS sete_dias,
+          SUM(CASE WHEN t.dt_registro >= (SELECT d FROM data_ref) - INTERVAL '30 days' THEN 1 ELSE 0 END) AS trinta_dias,
+          COUNT(DISTINCT CASE WHEN t.dt_registro = (SELECT d FROM data_ref) THEN vd.co_dim_profissional END) AS acs_hoje
         FROM tb_fat_visita_domiciliar vd
         JOIN tb_dim_tempo t ON t.co_seq_dim_tempo = vd.co_dim_tempo
-        WHERE t.dt_registro >= CURRENT_DATE - INTERVAL '30 days'
+        WHERE t.dt_registro >= (SELECT d FROM data_ref) - INTERVAL '30 days'
+          AND t.dt_registro <= CURRENT_DATE
     """)
     base = (r[0] if r else {}) or {}
     return {
+        "data_ref":     str(base.get("data_ref")) if base.get("data_ref") else None,
         "hoje":         int(base.get("hoje") or 0),
         "sete_dias":    int(base.get("sete_dias") or 0),
         "trinta_dias":  int(base.get("trinta_dias") or 0),
@@ -323,9 +339,209 @@ def cadastro_resumo(_u=Depends(painel_access)) -> dict:
     }
 
 
+@router.get("/bpa-mes")
+def bpa_mes(_u=Depends(painel_access)) -> dict:
+    """Produção (atendimentos individuais + odonto + visitas) do mês corrente."""
+    serie = query("""
+        WITH dias AS (
+          SELECT generate_series(date_trunc('month', CURRENT_DATE)::date,
+                                 CURRENT_DATE, '1 day')::date AS dia
+        ),
+        fai AS (
+          SELECT t.dt_registro AS dia, COUNT(*) AS n
+          FROM tb_fat_atendimento_individual a
+          JOIN tb_dim_tempo t ON t.co_seq_dim_tempo = a.co_dim_tempo
+          WHERE t.dt_registro >= date_trunc('month', CURRENT_DATE)
+          GROUP BY t.dt_registro
+        ),
+        fao AS (
+          SELECT t.dt_registro AS dia, COUNT(*) AS n
+          FROM tb_fat_atendimento_odonto a
+          JOIN tb_dim_tempo t ON t.co_seq_dim_tempo = a.co_dim_tempo
+          WHERE t.dt_registro >= date_trunc('month', CURRENT_DATE)
+          GROUP BY t.dt_registro
+        ),
+        fvd AS (
+          SELECT t.dt_registro AS dia, COUNT(*) AS n
+          FROM tb_fat_visita_domiciliar v
+          JOIN tb_dim_tempo t ON t.co_seq_dim_tempo = v.co_dim_tempo
+          WHERE t.dt_registro >= date_trunc('month', CURRENT_DATE)
+          GROUP BY t.dt_registro
+        )
+        SELECT d.dia,
+               COALESCE(fai.n, 0) AS fai,
+               COALESCE(fao.n, 0) AS fao,
+               COALESCE(fvd.n, 0) AS fvd
+        FROM dias d
+        LEFT JOIN fai ON fai.dia = d.dia
+        LEFT JOIN fao ON fao.dia = d.dia
+        LEFT JOIN fvd ON fvd.dia = d.dia
+        ORDER BY d.dia
+    """) or []
+
+    top_proc = query("""
+        SELECT p.ds_proced AS proced, COUNT(*) AS qt
+        FROM tb_fat_atd_ind_procedimentos pr
+        JOIN tb_dim_procedimento p ON p.co_seq_dim_procedimento = pr.co_dim_procedimento_avaliado
+        JOIN tb_dim_tempo t        ON t.co_seq_dim_tempo         = pr.co_dim_tempo
+        WHERE t.dt_registro >= date_trunc('month', CURRENT_DATE)
+        GROUP BY p.ds_proced
+        ORDER BY qt DESC
+        LIMIT 8
+    """) or []
+
+    top_ubs = query("""
+        WITH tempos AS (
+          SELECT co_seq_dim_tempo FROM tb_dim_tempo
+          WHERE dt_registro >= date_trunc('month', CURRENT_DATE)
+        ),
+        fai AS (
+          SELECT co_dim_unidade_saude_1 AS us, COUNT(*) AS n
+          FROM tb_fat_atendimento_individual
+          WHERE co_dim_tempo IN (SELECT co_seq_dim_tempo FROM tempos)
+          GROUP BY co_dim_unidade_saude_1
+        ),
+        fao AS (
+          SELECT co_dim_unidade_saude_1 AS us, COUNT(*) AS n
+          FROM tb_fat_atendimento_odonto
+          WHERE co_dim_tempo IN (SELECT co_seq_dim_tempo FROM tempos)
+          GROUP BY co_dim_unidade_saude_1
+        )
+        SELECT us.no_unidade_saude AS ubs,
+               COALESCE(fai.n, 0) + COALESCE(fao.n, 0) AS qt
+        FROM tb_dim_unidade_saude us
+        LEFT JOIN fai ON fai.us = us.co_seq_dim_unidade_saude
+        LEFT JOIN fao ON fao.us = us.co_seq_dim_unidade_saude
+        WHERE us.st_registro_valido = 1
+          AND (COALESCE(fai.n,0) + COALESCE(fao.n,0)) > 0
+        ORDER BY qt DESC
+        LIMIT 8
+    """) or []
+
+    total_fai = sum(r["fai"] or 0 for r in serie)
+    total_fao = sum(r["fao"] or 0 for r in serie)
+    total_fvd = sum(r["fvd"] or 0 for r in serie)
+    hoje = serie[-1] if serie else {"fai": 0, "fao": 0, "fvd": 0}
+
+    return {
+        "mes": date.today().strftime("%Y-%m"),
+        "totais": {
+            "atendimentos_medicos": total_fai,
+            "atendimentos_odonto": total_fao,
+            "visitas_acs":         total_fvd,
+            "total":               total_fai + total_fao + total_fvd,
+        },
+        "hoje": {
+            "atendimentos_medicos": int(hoje.get("fai") or 0),
+            "atendimentos_odonto":  int(hoje.get("fao") or 0),
+            "visitas_acs":          int(hoje.get("fvd") or 0),
+        },
+        "serie": [
+            {"dia": str(r["dia"]), "fai": int(r["fai"] or 0), "fao": int(r["fao"] or 0), "fvd": int(r["fvd"] or 0)}
+            for r in serie
+        ],
+        "top_procedimentos": [{"proced": r["proced"], "qt": int(r["qt"] or 0)} for r in top_proc],
+        "top_ubs":           [{"ubs": r["ubs"], "qt": int(r["qt"] or 0)} for r in top_ubs],
+    }
+
+
+@router.get("/mapa-hoje")
+def mapa_hoje(_u=Depends(painel_access)) -> dict:
+    """Visitas ACS do último dia com dados, georreferenciadas (sem PII)."""
+    pontos = query("""
+        WITH data_ref AS (
+          SELECT MAX(t.dt_registro) AS d
+          FROM tb_fat_visita_domiciliar vd
+          JOIN tb_dim_tempo t ON t.co_seq_dim_tempo = vd.co_dim_tempo
+          WHERE t.dt_registro <= CURRENT_DATE
+            AND vd.nu_latitude IS NOT NULL
+        )
+        SELECT
+          vd.nu_latitude  AS lat,
+          vd.nu_longitude AS lon,
+          us.no_unidade_saude AS ubs,
+          eq.no_equipe AS equipe
+        FROM tb_fat_visita_domiciliar vd
+        JOIN tb_dim_tempo t ON t.co_seq_dim_tempo = vd.co_dim_tempo
+        LEFT JOIN tb_dim_equipe eq        ON eq.co_seq_dim_equipe        = vd.co_dim_equipe
+        LEFT JOIN tb_dim_unidade_saude us ON us.co_seq_dim_unidade_saude = vd.co_dim_unidade_saude
+        WHERE vd.nu_latitude  IS NOT NULL
+          AND vd.nu_longitude IS NOT NULL
+          AND t.dt_registro = (SELECT d FROM data_ref)
+        LIMIT 2000
+    """)
+    por_ubs: dict[str, int] = {}
+    for p in pontos:
+        u = p.get("ubs") or "—"
+        por_ubs[u] = por_ubs.get(u, 0) + 1
+    top_ubs = sorted(
+        [{"ubs": k, "qt": v} for k, v in por_ubs.items()],
+        key=lambda x: -x["qt"],
+    )[:6]
+    return {
+        "total": len(pontos),
+        "pontos": [{"lat": p["lat"], "lon": p["lon"], "ubs": p.get("ubs")} for p in pontos],
+        "top_ubs": top_ubs,
+    }
+
+
+@router.get("/eventos")
+async def eventos_sse(t: Optional[str] = Query(None)):
+    """Stream SSE de eventos do painel. Aceita ?t=<jwt> além do header (EventSource não suporta header).
+
+    Eventos publicados: indicadores, alertas, visitas, bpa, ping.
+    """
+    if t:
+        payload = decode_token(t)
+        if not payload or payload.get("role") not in ("painel", "admin", "gestor", "medico", "enfermeiro", "odonto", "tecnico", "acs"):
+            raise HTTPException(401, "Token inválido")
+
+    headers = {
+        "Cache-Control": "no-cache, no-transform",
+        "X-Accel-Buffering": "no",
+        "Connection": "keep-alive",
+    }
+    return StreamingResponse(painel_eventos.stream(), media_type="text/event-stream", headers=headers)
+
+
+@router.post("/eventos/publicar", dependencies=[Depends(require_admin)])
+def eventos_publicar(body: dict) -> dict:
+    """Permite admin disparar evento (debug, ou integração com outros serviços)."""
+    tipo = body.get("tipo") or "indicadores"
+    dados = body.get("dados") or {}
+    painel_eventos.publish(tipo, dados)
+    return {"ok": True}
+
+
+def _calcular_isf_periodo(ano: int, q: int) -> dict:
+    """Calcula a lista ISF (cidade inteira) para um período. Salva no cache pro futuro."""
+    cached = _cd.get(f"isf_lista:{ano}:{q}")
+    if cached:
+        return cached
+    from app.api.main import _nota_previne
+    resultados = []
+    for codigo, cls in INDICADORES.items():
+        try:
+            r = cls(ano, q).calcular().to_dict()
+            r["nota"] = _nota_previne(r.get("valor", 0), r.get("meta", 0), r.get("invertido", False))
+            resultados.append(r)
+        except Exception as e:
+            resultados.append({"codigo": codigo, "erro": str(e)})
+    notas = [r["nota"] for r in resultados if "nota" in r]
+    isf_final = round(sum(notas) / len(notas), 2) if notas else 0.0
+    lista = {
+        "ano": ano, "quadrimestre": q,
+        "indicadores": resultados,
+        "isf_final": isf_final,
+        "qt_indicadores": len(notas),
+    }
+    _cd.set_(f"isf_lista:{ano}:{q}", lista)
+    return lista
+
+
 @router.get("/tendencia/{ano}/{quadrimestre}")
 def tendencia(ano: int, quadrimestre: int, _u=Depends(painel_access)) -> dict:
-    """ISF dos últimos 4 quadrimestres (cidade inteira)."""
+    """ISF dos últimos 4 quadrimestres (cidade inteira) — calcula sob demanda se faltar cache."""
     serie = []
     a, q = ano, quadrimestre
     pares = []
@@ -335,7 +551,10 @@ def tendencia(ano: int, quadrimestre: int, _u=Depends(painel_access)) -> dict:
         else:      q -= 1
     pares.reverse()
     for (aa, qq) in pares:
-        l = _isf_lista_cidade(aa, qq)
+        try:
+            l = _calcular_isf_periodo(aa, qq)
+        except Exception:
+            l = {"isf_final": 0.0, "indicadores": []}
         inds = [i for i in l.get("indicadores", []) if "erro" not in i]
         atingidos = sum(1 for i in inds if i.get("atingiu_meta"))
         total = len(inds)
