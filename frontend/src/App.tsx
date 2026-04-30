@@ -31,6 +31,7 @@ import OfflineBloqueado from "./pages/OfflineBloqueado";
 import Login from "./pages/Login";
 import PrimeiroAcesso from "./pages/PrimeiroAcesso";
 import PrimeiroUsuario from "./pages/PrimeiroUsuario";
+import PainelMonitor from "./pages/PainelMonitor";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { set402Handler } from "./lib/api";
 import { PeriodoProvider } from "./contexts/PeriodoContext";
@@ -125,6 +126,7 @@ export default function App() {
         <Routes>
           <Route path="/primeiro-acesso" element={<PrimeiroAcesso />} />
           <Route path="/primeiro-usuario" element={<PrimeiroUsuario />} />
+          <Route path="/painel" element={<PainelMonitor />} />
           <Route path="/login" element={<SetupGuard><LicencaGuard><Login /></LicencaGuard></SetupGuard>} />
           <Route path="/" element={<SetupGuard><LicencaGuard><RequireAuth><Layout /></RequireAuth></LicencaGuard></SetupGuard>}>
             <Route index element={<Dashboard />} />

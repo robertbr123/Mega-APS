@@ -16,6 +16,7 @@ from app.relatorios import bolsa_familia, atencao_domiciliar, vulnerabilidade
 from app.admin import mvs
 from fastapi.responses import Response
 from app.api.routes_auth import router as auth_router
+from app.api.routes_painel import router as painel_router
 from app.auth.deps import require_read, require_admin, current_user
 from app.auth import users_db
 from app.auth.scope import user_scope, filtrar_linhas, paginar
@@ -63,6 +64,7 @@ def _iniciar_licenca() -> None:
 
 api.include_router(auth_router)
 api.include_router(licenca_router)
+api.include_router(painel_router)
 
 
 @api.get("/pacientes/buscar", dependencies=[Depends(require_read)])

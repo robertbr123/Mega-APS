@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python -c \"import ast; [ast.parse\\(open\\(f, encoding='utf-8'\\).read\\(\\)\\) for f in ['app/api/routes_painel.py','app/api/main.py','app/licenca/middleware.py']]; print\\('OK python'\\)\")",
+      "Bash(npx tsc *)",
+      "Bash(npx vite *)",
+      "Bash(python -c ' *)"
+    ]
+  }
+}

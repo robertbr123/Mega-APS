@@ -21,6 +21,8 @@ _WHITELIST_PREFIXES = (
     "/docs",
     "/openapi.json",
     "/redoc",
+    "/painel/config-publica",
+    "/painel/logo",
 )
 
 

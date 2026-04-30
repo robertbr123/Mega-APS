@@ -4,7 +4,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useToast } from "@/contexts/ToastContext";
-import { Save, Database, RefreshCw, Settings2, Clock, Trash2, Zap } from "lucide-react";
+import { Save, Database, RefreshCw, Settings2, Clock, Trash2, Zap, Monitor, Image as ImageIcon, Copy, Volume2 } from "lucide-react";
 
 async function get<T>(url: string): Promise<T> {
   const r = await fetch(`/api${url}`);
@@ -27,11 +27,14 @@ export default function Configuracoes() {
   const mvs = useQuery({ queryKey: ["mvs"], queryFn: () => get<any>("/admin/mvs/status") });
   const indCache = useQuery({ queryKey: ["ind-cache"], queryFn: () => get<any>("/admin/indicadores/cache") });
   const warmupStatus = useQuery({ queryKey: ["warmup-status"], queryFn: () => get<any>("/admin/indicadores/cache/warmup-status"), refetchInterval: 10_000 });
+  const painelCfg = useQuery({ queryKey: ["painel-cfg"], queryFn: () => get<any>("/painel/config-publica") });
 
   const [municipio, setMunicipio] = useState<any>({});
   const [metas, setMetas] = useState<Record<string, number>>({});
   const [cacheAno, setCacheAno] = useState(new Date().getFullYear());
   const [cacheQ, setCacheQ] = useState(Math.ceil((new Date().getMonth() + 1) / 4));
+  const [painel, setPainel] = useState<any>({ titulo: "", subtitulo: "", tema_cor: "#005f3a", tema_cor2: "#0066b3", som_ativo: true, rotacao_ms: 15000 });
+  const [tokenGerado, setTokenGerado] = useState<{ url: string; ttl: number } | null>(null);
 
   useEffect(() => {
     if (cfg.data) {
@@ -39,6 +42,19 @@ export default function Configuracoes() {
       setMetas({ ...cfg.data.metas });
     }
   }, [cfg.data]);
+
+  useEffect(() => {
+    if (painelCfg.data) {
+      setPainel({
+        titulo:     painelCfg.data.titulo || "",
+        subtitulo:  painelCfg.data.subtitulo || "",
+        tema_cor:   painelCfg.data.tema_cor || "#005f3a",
+        tema_cor2:  painelCfg.data.tema_cor2 || "#0066b3",
+        som_ativo:  painelCfg.data.som_ativo ?? true,
+        rotacao_ms: painelCfg.data.rotacao_ms || 15000,
+      });
+    }
+  }, [painelCfg.data]);
 
   const save = useMutation({
     mutationFn: (b: any) => req("/config", "PUT", b),
@@ -87,6 +103,40 @@ export default function Configuracoes() {
     },
     onError: (e: Error) => toast.error("Falha", e.message),
   });
+
+  const salvarPainel = useMutation({
+    mutationFn: (b: any) => req("/painel/config", "PUT", b),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["painel-cfg"] }); toast.success("Painel atualizado"); },
+    onError: (e: Error) => toast.error("Falha", e.message),
+  });
+
+  const removerLogo = useMutation({
+    mutationFn: () => req("/painel/logo", "DELETE"),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["painel-cfg"] }); toast.success("Logo removido"); },
+    onError: (e: Error) => toast.error("Falha", e.message),
+  });
+
+  async function uploadLogo(file: File) {
+    if (file.size > 2 * 1024 * 1024) { toast.error("Arquivo > 2MB"); return; }
+    const fd = new FormData();
+    fd.append("file", file);
+    const r = await fetch("/api/painel/logo", { method: "POST", body: fd });
+    if (!r.ok) { toast.error("Falha no upload", await r.text()); return; }
+    qc.invalidateQueries({ queryKey: ["painel-cfg"] });
+    toast.success("Logo enviado");
+  }
+
+  async function gerarLink(ttl_days = 180) {
+    try {
+      const r = await req<any>("/painel/token", "POST", { label: "tv", ttl_days });
+      const url = `${window.location.origin}/painel?t=${r.token}`;
+      setTokenGerado({ url, ttl: r.ttl_days });
+      try { await navigator.clipboard.writeText(url); toast.success("Link copiado para a área de transferência"); }
+      catch { toast.success("Link gerado"); }
+    } catch (e: any) {
+      toast.error("Falha ao gerar token", e.message);
+    }
+  }
 
   const recalcularCache = useMutation({
     mutationFn: (p: { ano: number; quadrimestre: number }) =>
@@ -149,6 +199,120 @@ export default function Configuracoes() {
           <Save className="h-3.5 w-3.5" /> {save.isPending ? "Salvando..." : "Salvar configurações"}
         </Button>
       </div>
+
+      {/* ===== Painel de Monitoramento (videowall) ===== */}
+      <Card>
+        <CardHeader
+          title={<span className="inline-flex items-center gap-2"><Monitor className="h-4 w-4 text-emerald-700" /> Painel de Monitoramento</span>}
+          subtitle="Configurações do painel videowall (TV da central de monitoramento)" />
+        <CardBody className="space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="md:col-span-2 grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs text-slate-600">Título principal</label>
+                <Input value={painel.titulo} placeholder="Ex.: Atenção Primária — Município X"
+                  onChange={(e) => setPainel({ ...painel, titulo: e.target.value })} />
+              </div>
+              <div>
+                <label className="text-xs text-slate-600">Subtítulo</label>
+                <Input value={painel.subtitulo} placeholder="Ex.: Central de Monitoramento"
+                  onChange={(e) => setPainel({ ...painel, subtitulo: e.target.value })} />
+              </div>
+              <div>
+                <label className="text-xs text-slate-600">Cor principal</label>
+                <div className="flex gap-2">
+                  <input type="color" value={painel.tema_cor} className="h-9 w-12 rounded border"
+                    onChange={(e) => setPainel({ ...painel, tema_cor: e.target.value })} />
+                  <Input value={painel.tema_cor} className="flex-1"
+                    onChange={(e) => setPainel({ ...painel, tema_cor: e.target.value })} />
+                </div>
+              </div>
+              <div>
+                <label className="text-xs text-slate-600">Cor de destaque</label>
+                <div className="flex gap-2">
+                  <input type="color" value={painel.tema_cor2} className="h-9 w-12 rounded border"
+                    onChange={(e) => setPainel({ ...painel, tema_cor2: e.target.value })} />
+                  <Input value={painel.tema_cor2} className="flex-1"
+                    onChange={(e) => setPainel({ ...painel, tema_cor2: e.target.value })} />
+                </div>
+              </div>
+              <div>
+                <label className="text-xs text-slate-600 inline-flex items-center gap-1">
+                  <Volume2 className="h-3 w-3" /> Som de alertas
+                </label>
+                <select className="h-9 w-full rounded border px-2"
+                  value={painel.som_ativo ? "1" : "0"}
+                  onChange={(e) => setPainel({ ...painel, som_ativo: e.target.value === "1" })}>
+                  <option value="1">Ativado</option>
+                  <option value="0">Desativado (padrão)</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-xs text-slate-600">Tempo por cena (segundos)</label>
+                <Input type="number" min={5} max={60} value={Math.round(painel.rotacao_ms / 1000)}
+                  onChange={(e) => setPainel({ ...painel, rotacao_ms: Math.max(5, Math.min(60, Number(e.target.value))) * 1000 })} />
+              </div>
+            </div>
+
+            {/* Logo */}
+            <div className="border rounded-lg p-4 bg-slate-50">
+              <div className="text-xs text-slate-600 mb-2 inline-flex items-center gap-1">
+                <ImageIcon className="h-3 w-3" /> Logo institucional
+              </div>
+              <div className="h-28 bg-white border rounded flex items-center justify-center overflow-hidden">
+                {painelCfg.data?.logo_url
+                  ? <img src={`${painelCfg.data.logo_url}?ts=${painelCfg.dataUpdatedAt}`} alt="logo" className="max-h-full max-w-full object-contain" />
+                  : <span className="text-xs text-slate-400">Sem logo enviado</span>}
+              </div>
+              <div className="flex gap-2 mt-3">
+                <label className="flex-1">
+                  <input type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" className="hidden"
+                    onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadLogo(f); }} />
+                  <span className="block text-center text-xs px-3 py-2 rounded bg-brand-600 text-white cursor-pointer hover:bg-brand-700">
+                    Enviar logo
+                  </span>
+                </label>
+                {painelCfg.data?.logo_url && (
+                  <Button variant="secondary" size="sm" onClick={() => removerLogo.mutate()}>
+                    <Trash2 className="h-3 w-3" />
+                  </Button>
+                )}
+              </div>
+              <p className="text-[10px] text-slate-500 mt-2">PNG, JPG, SVG ou WebP (máx 2MB).</p>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between border-t pt-4">
+            <div className="text-xs text-slate-500">
+              URL do painel: <code className="bg-slate-100 px-1 rounded">/painel</code> (use o link abaixo na TV).
+            </div>
+            <div className="flex gap-2">
+              <Button variant="secondary" size="sm" onClick={() => gerarLink(180)}>
+                <Copy className="h-3 w-3" /> Gerar link da TV (180 dias)
+              </Button>
+              <Button onClick={() => salvarPainel.mutate(painel)} disabled={salvarPainel.isPending}>
+                <Save className="h-3 w-3" /> {salvarPainel.isPending ? "Salvando..." : "Salvar painel"}
+              </Button>
+            </div>
+          </div>
+
+          {tokenGerado && (
+            <div className="bg-emerald-50 border border-emerald-200 rounded p-3 text-sm">
+              <div className="text-xs font-semibold text-emerald-800 mb-1">Link gerado (válido por {tokenGerado.ttl} dias)</div>
+              <div className="flex items-center gap-2">
+                <code className="flex-1 break-all bg-white border rounded px-2 py-1 text-xs">{tokenGerado.url}</code>
+                <Button size="sm" variant="secondary"
+                  onClick={() => navigator.clipboard.writeText(tokenGerado.url).then(() => toast.success("Copiado"))}>
+                  <Copy className="h-3 w-3" />
+                </Button>
+              </div>
+              <p className="text-xs text-slate-600 mt-2">
+                Cole essa URL no navegador da TV uma única vez — o token fica salvo localmente. Não compartilhe esse link.
+              </p>
+            </div>
+          )}
+        </CardBody>
+      </Card>
 
       {/* ===== Cache de Indicadores ===== */}
       <Card>
