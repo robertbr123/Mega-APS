@@ -37,6 +37,7 @@ penta3 AS (
       AND (v.ds_filtro_dose_imunobiologico LIKE '%%|3|%%'
         OR v.ds_filtro_dose_imunobiologico LIKE '%%|4|%%'
         OR v.ds_filtro_dose_imunobiologico LIKE '%%|5|%%')
+      AND v.dt_inicial_atendimento::date <= %(fim)s ::date
 ),
 polio3 AS (
     SELECT DISTINCT v.co_fat_cidadao_pec FROM tb_fat_vacinacao v
@@ -45,6 +46,7 @@ polio3 AS (
       AND (v.ds_filtro_dose_imunobiologico LIKE '%%|3|%%'
         OR v.ds_filtro_dose_imunobiologico LIKE '%%|4|%%'
         OR v.ds_filtro_dose_imunobiologico LIKE '%%|5|%%')
+      AND v.dt_inicial_atendimento::date <= %(fim)s ::date
 )
 """
 

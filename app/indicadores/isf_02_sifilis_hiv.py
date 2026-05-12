@@ -5,11 +5,13 @@ from app.indicadores.base import IndicadorBase, ResultadoIndicador
 
 SQL_RESUMO = """
 WITH gp AS (
-    SELECT g.co_fat_cidadao_pec,
-           MIN(g.dt_inicio_gestacao) AS dt_inicio,
-           MAX(COALESCE(g.dt_inicio_puerperio, %(fim)s ::date + INTERVAL '300 days'))::date AS dt_fim,
-           BOOL_OR(COALESCE(g.st_solicitacao_vdrl, 0) = 1) AS vdrl_solicitado,
-           BOOL_OR(COALESCE(g.st_avaliacao_vdrl, 0) = 1)   AS vdrl_avaliado
+    -- DISTINCT ON: uma linha por mulher (gestação mais recente com puerpério no Q)
+    SELECT DISTINCT ON (g.co_fat_cidadao_pec)
+           g.co_fat_cidadao_pec,
+           g.dt_inicio_gestacao                                                     AS dt_inicio,
+           COALESCE(g.dt_inicio_puerperio, %(fim)s ::date + INTERVAL '300 days')::date AS dt_fim,
+           COALESCE(g.st_solicitacao_vdrl, 0) = 1                                 AS vdrl_solicitado,
+           COALESCE(g.st_avaliacao_vdrl, 0)   = 1                                 AS vdrl_avaliado
     FROM tb_fat_rel_op_gestante g
     JOIN tb_fat_cidadao_pec cp ON cp.co_seq_fat_cidadao_pec = g.co_fat_cidadao_pec
     WHERE g.dt_inicio_puerperio BETWEEN %(ini)s ::date AND %(fim)s ::date
@@ -19,7 +21,7 @@ WITH gp AS (
                   WHERE fai.co_fat_cidadao_pec = g.co_fat_cidadao_pec
                     AND tt.dt_registro >= g.dt_inicio_gestacao
                     AND fai.nu_idade_gestacional_semanas IS NOT NULL)
-    GROUP BY g.co_fat_cidadao_pec
+    ORDER BY g.co_fat_cidadao_pec, g.dt_inicio_puerperio DESC, g.dt_inicio_gestacao DESC
 ),
 exames_hiv AS (
     SELECT DISTINCT pr.co_fat_cidadao_pec
@@ -45,11 +47,12 @@ FROM gp;
 
 SQL_DETALHE = """
 WITH gp AS (
-    SELECT g.co_fat_cidadao_pec,
-           MIN(g.dt_inicio_gestacao) AS dt_inicio,
-           MAX(COALESCE(g.dt_inicio_puerperio, %(fim)s ::date + INTERVAL '300 days'))::date AS dt_fim,
-           BOOL_OR(COALESCE(g.st_solicitacao_vdrl, 0) = 1) AS vdrl_solicitado,
-           BOOL_OR(COALESCE(g.st_avaliacao_vdrl, 0) = 1)   AS vdrl_avaliado
+    SELECT DISTINCT ON (g.co_fat_cidadao_pec)
+           g.co_fat_cidadao_pec,
+           g.dt_inicio_gestacao                                                     AS dt_inicio,
+           COALESCE(g.dt_inicio_puerperio, %(fim)s ::date + INTERVAL '300 days')::date AS dt_fim,
+           COALESCE(g.st_solicitacao_vdrl, 0) = 1                                 AS vdrl_solicitado,
+           COALESCE(g.st_avaliacao_vdrl, 0)   = 1                                 AS vdrl_avaliado
     FROM tb_fat_rel_op_gestante g
     JOIN tb_fat_cidadao_pec cp ON cp.co_seq_fat_cidadao_pec = g.co_fat_cidadao_pec
     WHERE g.dt_inicio_puerperio BETWEEN %(ini)s ::date AND %(fim)s ::date
@@ -59,7 +62,7 @@ WITH gp AS (
                   WHERE fai.co_fat_cidadao_pec = g.co_fat_cidadao_pec
                     AND tt.dt_registro >= g.dt_inicio_gestacao
                     AND fai.nu_idade_gestacional_semanas IS NOT NULL)
-    GROUP BY g.co_fat_cidadao_pec
+    ORDER BY g.co_fat_cidadao_pec, g.dt_inicio_puerperio DESC, g.dt_inicio_gestacao DESC
 ),
 hiv AS (
     SELECT pr.co_fat_cidadao_pec, MAX(t.dt_registro) AS dt_hiv

@@ -49,12 +49,12 @@ SELECT
              THEN CASE WHEN dt_consulta_mais_recente IS NULL
                        THEN 'Nunca teve consulta registrada'
                        ELSE 'Última consulta em ' || to_char(dt_consulta_mais_recente, 'DD/MM/YYYY')
-                            || ' (há mais de 6 meses — precisa nova consulta até 30/04)' END END,
+                            || ' (há mais de 6 meses — precisa nova consulta)' END END,
         CASE WHEN NOT COALESCE(realizou_afericao_ultimos_6_meses, FALSE)
              THEN CASE WHEN dt_afericao_pressao_mais_recente IS NULL
                        THEN 'Nunca teve PA aferida'
                        ELSE 'Última PA aferida em ' || to_char(dt_afericao_pressao_mais_recente, 'DD/MM/YYYY')
-                            || ' (há mais de 6 meses — precisa aferir PA até 30/04)' END END
+                            || ' (há mais de 6 meses — precisa aferir PA)' END END
     ], NULL) AS pendencias
 FROM lista_nominal_hipertensos
 WHERE COALESCE(se_faleceu, 0) = 0

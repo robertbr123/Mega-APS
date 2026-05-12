@@ -5,10 +5,12 @@ from app.indicadores.base import IndicadorBase, ResultadoIndicador
 
 SQL_RESUMO = """
 WITH gp AS (
-    SELECT g.co_fat_cidadao_pec,
-           MIN(g.dt_inicio_gestacao) AS dt_inicio,
-           MAX(COALESCE(g.dt_inicio_puerperio, %(fim)s ::date + INTERVAL '300 days'))::date AS dt_fim,
-           MAX(g.dt_fao_ultimo) AS dt_fao_ultimo
+    -- DISTINCT ON: uma linha por mulher (gestação mais recente com puerpério no Q)
+    SELECT DISTINCT ON (g.co_fat_cidadao_pec)
+           g.co_fat_cidadao_pec,
+           g.dt_inicio_gestacao                                                     AS dt_inicio,
+           COALESCE(g.dt_inicio_puerperio, %(fim)s ::date + INTERVAL '300 days')::date AS dt_fim,
+           g.dt_fao_ultimo
     FROM tb_fat_rel_op_gestante g
     JOIN tb_fat_cidadao_pec cp ON cp.co_seq_fat_cidadao_pec = g.co_fat_cidadao_pec
     WHERE g.dt_inicio_puerperio BETWEEN %(ini)s ::date AND %(fim)s ::date
@@ -18,7 +20,7 @@ WITH gp AS (
                   WHERE fai.co_fat_cidadao_pec = g.co_fat_cidadao_pec
                     AND tt.dt_registro >= g.dt_inicio_gestacao
                     AND fai.nu_idade_gestacional_semanas IS NOT NULL)
-    GROUP BY g.co_fat_cidadao_pec
+    ORDER BY g.co_fat_cidadao_pec, g.dt_inicio_puerperio DESC, g.dt_inicio_gestacao DESC
 )
 SELECT
     COUNT(*) AS denominador,
@@ -29,10 +31,11 @@ FROM gp;
 
 SQL_DETALHE = """
 WITH gp AS (
-    SELECT g.co_fat_cidadao_pec,
-           MIN(g.dt_inicio_gestacao) AS dt_inicio,
-           MAX(COALESCE(g.dt_inicio_puerperio, %(fim)s ::date + INTERVAL '300 days'))::date AS dt_fim,
-           MAX(g.dt_fao_ultimo) AS dt_fao_ultimo
+    SELECT DISTINCT ON (g.co_fat_cidadao_pec)
+           g.co_fat_cidadao_pec,
+           g.dt_inicio_gestacao                                                     AS dt_inicio,
+           COALESCE(g.dt_inicio_puerperio, %(fim)s ::date + INTERVAL '300 days')::date AS dt_fim,
+           g.dt_fao_ultimo
     FROM tb_fat_rel_op_gestante g
     JOIN tb_fat_cidadao_pec cp ON cp.co_seq_fat_cidadao_pec = g.co_fat_cidadao_pec
     WHERE g.dt_inicio_puerperio BETWEEN %(ini)s ::date AND %(fim)s ::date
@@ -42,7 +45,7 @@ WITH gp AS (
                   WHERE fai.co_fat_cidadao_pec = g.co_fat_cidadao_pec
                     AND tt.dt_registro >= g.dt_inicio_gestacao
                     AND fai.nu_idade_gestacional_semanas IS NOT NULL)
-    GROUP BY g.co_fat_cidadao_pec
+    ORDER BY g.co_fat_cidadao_pec, g.dt_inicio_puerperio DESC, g.dt_inicio_gestacao DESC
 )
 SELECT
     gp.co_fat_cidadao_pec AS id,
