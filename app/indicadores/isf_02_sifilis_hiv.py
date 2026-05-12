@@ -33,10 +33,10 @@ exames_hiv AS (
     WHERE t.dt_registro BETWEEN gp.dt_inicio AND LEAST(gp.dt_fim, %(fim)s ::date)
       AND (UPPER(COALESCE(pa.ds_proced,'')) LIKE %(k_hiv)s OR UPPER(COALESCE(ps.ds_proced,'')) LIKE %(k_hiv)s)
       -- Exclui testes de carga viral (monitoramento de HIV+, não triagem)
-      AND UPPER(COALESCE(pa.ds_proced,'')) NOT LIKE '%CARGA VIRAL%'
-      AND UPPER(COALESCE(ps.ds_proced,'')) NOT LIKE '%CARGA VIRAL%'
-      AND UPPER(COALESCE(pa.ds_proced,'')) NOT LIKE '%RT-PCR%'
-      AND UPPER(COALESCE(ps.ds_proced,'')) NOT LIKE '%RT-PCR%'
+      AND UPPER(COALESCE(pa.ds_proced,'')) NOT LIKE '%%CARGA VIRAL%%'
+      AND UPPER(COALESCE(ps.ds_proced,'')) NOT LIKE '%%CARGA VIRAL%%'
+      AND UPPER(COALESCE(pa.ds_proced,'')) NOT LIKE '%%RT-PCR%%'
+      AND UPPER(COALESCE(ps.ds_proced,'')) NOT LIKE '%%RT-PCR%%'
 )
 SELECT
     COUNT(*) AS denominador,
@@ -74,10 +74,10 @@ hiv AS (
     WHERE t.dt_registro BETWEEN gp.dt_inicio AND LEAST(gp.dt_fim, %(fim)s ::date)
       AND (UPPER(COALESCE(pa.ds_proced,'')) LIKE %(k_hiv)s OR UPPER(COALESCE(ps.ds_proced,'')) LIKE %(k_hiv)s)
       -- Exclui testes de carga viral (monitoramento de HIV+, não triagem)
-      AND UPPER(COALESCE(pa.ds_proced,'')) NOT LIKE '%CARGA VIRAL%'
-      AND UPPER(COALESCE(ps.ds_proced,'')) NOT LIKE '%CARGA VIRAL%'
-      AND UPPER(COALESCE(pa.ds_proced,'')) NOT LIKE '%RT-PCR%'
-      AND UPPER(COALESCE(ps.ds_proced,'')) NOT LIKE '%RT-PCR%'
+      AND UPPER(COALESCE(pa.ds_proced,'')) NOT LIKE '%%CARGA VIRAL%%'
+      AND UPPER(COALESCE(ps.ds_proced,'')) NOT LIKE '%%CARGA VIRAL%%'
+      AND UPPER(COALESCE(pa.ds_proced,'')) NOT LIKE '%%RT-PCR%%'
+      AND UPPER(COALESCE(ps.ds_proced,'')) NOT LIKE '%%RT-PCR%%'
     GROUP BY pr.co_fat_cidadao_pec
 )
 SELECT
