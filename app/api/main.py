@@ -251,17 +251,31 @@ def ido_frag(limite: int = 500) -> dict:
 # ============ Financeiro (simulador Previne Brasil) ============
 @api.get("/financeiro/simular/{ano}/{quadrimestre}", dependencies=[Depends(require_read)])
 def fin_simular(ano: int, quadrimestre: int, equipes: int = 14) -> dict:
-    # Calcula todos os indicadores do Componente Qualidade do per├¡odo
-    ind_qual = []
-    for comp in ("QUALIDADE", "SAUDE_BUCAL", "EMULTI", "VINCULO"):
-        info = COMPONENTES.get(comp)
-        if not info: continue
-        for cod in info["codigos"]:
+    # Usa a lista ISF já em cache (calculada na listagem de indicadores)
+    # evitando recalcular todos os indicadores a cada requisição.
+    cache_key = f"isf_lista:{ano}:{quadrimestre}"
+    cached = _cd.get(cache_key)
+    if cached:
+        todos = cached.get("indicadores", [])
+    else:
+        # Cache ausente: calcula somente se necessário
+        todos = []
+        for codigo, cls in INDICADORES.items():
             try:
-                # Sem escopo no simulador (valor do munic├¡pio)
-                ind_qual.append(_indicador_com_escopo(cod, ano, quadrimestre, {"role": "admin"}))
+                r = _indicador_com_escopo(codigo, ano, quadrimestre, {"role": "admin"})
+                r["nota"] = _nota_previne(r.get("valor", 0), r.get("meta", 0), r.get("invertido", False))
+                todos.append(r)
             except Exception:
                 pass
+
+    # Filtra apenas componentes de qualidade (exclui ISF puro)
+    codigos_qual = set()
+    for comp in ("QUALIDADE", "SAUDE_BUCAL", "EMULTI", "VINCULO"):
+        info = COMPONENTES.get(comp)
+        if info:
+            codigos_qual.update(info["codigos"])
+    ind_qual = [i for i in todos if i.get("codigo") in codigos_qual]
+
     return financeiro.simular(ind_qual, equipes, settings.populacao)
 
 

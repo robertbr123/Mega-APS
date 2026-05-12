@@ -44,21 +44,16 @@ WITH gestantes_periodo AS (
       )
     ORDER BY g.co_fat_cidadao_pec, g.dt_inicio_puerperio DESC, g.dt_inicio_gestacao DESC
 ),
-dum_dim AS (
-    SELECT gp.co_fat_cidadao_pec, dt.co_seq_dim_tempo AS co_dim_dum
-    FROM gestantes_periodo gp
-    JOIN tb_dim_tempo dt ON dt.dt_registro = gp.dt_inicio
-),
 consultas AS (
     -- Uma "consulta de pré-natal" é uma FAI:
-    --   * com IG preenchida OU
-    --   * com DUM igual à da gestação OU
+    --   * com IG preenchida (nu_idade_gestacional_semanas IS NOT NULL) OU
+    --   * com qualquer DUM preenchida (co_dim_tempo_dum IS NOT NULL) OU
     --   * feita por médico (CBO 2251*) ou enfermeiro (CBO 2235*) durante a gestação
+    -- NT SAPS/MS: qualquer FAI com DUM OU IG preenchida conta como consulta pré-natal.
     -- Contamos DISTINCT por dia (2 atendimentos no mesmo dia = 1 consulta)
     SELECT DISTINCT
         gp.co_fat_cidadao_pec, gp.dt_inicio, t.dt_registro AS dt_atend
     FROM gestantes_periodo gp
-    LEFT JOIN dum_dim dd ON dd.co_fat_cidadao_pec = gp.co_fat_cidadao_pec
     JOIN tb_fat_atendimento_individual fai ON fai.co_fat_cidadao_pec = gp.co_fat_cidadao_pec
     JOIN tb_dim_tempo t ON t.co_seq_dim_tempo = fai.co_dim_tempo
     JOIN tb_dim_cbo cbo ON cbo.co_seq_dim_cbo = fai.co_dim_cbo_1
@@ -66,7 +61,7 @@ consultas AS (
                             AND LEAST(COALESCE(gp.dt_puerperio, (%(fim)s ::date + INTERVAL '40 days')::date), %(fim)s ::date)
       AND (
            fai.nu_idade_gestacional_semanas IS NOT NULL
-        OR fai.co_dim_tempo_dum = dd.co_dim_dum
+        OR fai.co_dim_tempo_dum IS NOT NULL
         OR (cbo.nu_cbo LIKE '2251%%' OR cbo.nu_cbo LIKE '2235%%')
       )
 ),
@@ -162,15 +157,9 @@ WITH gp AS (
       )
     ORDER BY g.co_fat_cidadao_pec, g.dt_inicio_puerperio DESC, g.dt_inicio_gestacao DESC
 ),
-dum_dim AS (
-    SELECT gp.co_fat_cidadao_pec, dt.co_seq_dim_tempo AS co_dim_dum
-    FROM gp
-    JOIN tb_dim_tempo dt ON dt.dt_registro = gp.dt_inicio
-),
 consultas AS (
     SELECT DISTINCT gp.co_fat_cidadao_pec, t.dt_registro AS dt_atend
     FROM gp
-    LEFT JOIN dum_dim dd ON dd.co_fat_cidadao_pec = gp.co_fat_cidadao_pec
     JOIN tb_fat_atendimento_individual fai ON fai.co_fat_cidadao_pec = gp.co_fat_cidadao_pec
     JOIN tb_dim_tempo t ON t.co_seq_dim_tempo = fai.co_dim_tempo
     JOIN tb_dim_cbo cbo ON cbo.co_seq_dim_cbo = fai.co_dim_cbo_1
@@ -178,7 +167,7 @@ consultas AS (
                             AND LEAST(COALESCE(gp.dt_puerperio, (%(fim)s ::date + INTERVAL '40 days')::date), %(fim)s ::date)
       AND (
            fai.nu_idade_gestacional_semanas IS NOT NULL
-        OR fai.co_dim_tempo_dum = dd.co_dim_dum
+        OR fai.co_dim_tempo_dum IS NOT NULL
         OR (cbo.nu_cbo LIKE '2251%%' OR cbo.nu_cbo LIKE '2235%%')
       )
 ),
