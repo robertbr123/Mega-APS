@@ -6,12 +6,14 @@ Aceita autenticação por token kiosk (role=painel, 180 dias) ou usuário logado
 from __future__ import annotations
 
 import secrets
+import hashlib
+import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, Request
+from fastapi.responses import FileResponse, StreamingResponse, JSONResponse, Response
 from fastapi.security import OAuth2PasswordBearer
 from jose import jwt
 
@@ -86,10 +88,10 @@ def _agregar_componente(lista: list[dict], comp: str) -> dict:
 
 # ============ Public config (sem auth — front carrega antes do token) ============
 @router.get("/config-publica")
-def cfg_publica() -> dict:
+def cfg_publica(request: Request):
     """Logo, título e tema do painel — público (sem auth)."""
     municipio_nome = config_store.get("municipio.nome", "")
-    return {
+    payload = {
         "titulo":     config_store.get("painel.titulo",    municipio_nome or "Atenção Primária à Saúde"),
         "subtitulo":  config_store.get("painel.subtitulo", "Central de Monitoramento — Mega APS"),
         "logo_url":   "/api/painel/logo" if (DATA_DIR / "logo.bin").exists() else None,
@@ -98,6 +100,12 @@ def cfg_publica() -> dict:
         "som_ativo":  bool(config_store.get("painel.som_ativo", True)),
         "rotacao_ms": int(config_store.get("painel.rotacao_ms", 15000)),
     }
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    etag = f'W/"{hashlib.sha1(raw).hexdigest()}"'
+    headers = {"ETag": etag, "Cache-Control": "public, max-age=600"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    return JSONResponse(payload, headers=headers)
 
 
 @router.get("/logo")

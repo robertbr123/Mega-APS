@@ -365,7 +365,8 @@ export default function IndicadorDetalhe() {
             ? <div className="py-8 text-center text-slate-400">Carregando detalhes...</div>
             : <div className={cn("relative", isFetching && "opacity-60")}>
                 <DataTable columns={columns} data={linhas}
-                  empty="Sem registros para este filtro." compact />
+                  empty="Sem registros para este filtro." compact
+                  virtualRows virtualHeight={540} virtualThreshold={80} />
               </div>
           }
 

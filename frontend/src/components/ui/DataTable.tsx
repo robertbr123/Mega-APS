@@ -1,6 +1,6 @@
 import { useReactTable, getCoreRowModel, getSortedRowModel, getFilteredRowModel,
   flexRender, SortingState, ColumnDef } from "@tanstack/react-table";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -11,10 +11,26 @@ interface DataTableProps<T> {
   onRowClick?: (row: T) => void;
   empty?: string;
   compact?: boolean;
+  virtualRows?: boolean;
+  virtualHeight?: number;
+  rowHeight?: number;
+  virtualThreshold?: number;
 }
 
-export function DataTable<T>({ columns, data, globalFilter, onRowClick, empty = "Sem dados.", compact }: DataTableProps<T>) {
+export function DataTable<T>({
+  columns,
+  data,
+  globalFilter,
+  onRowClick,
+  empty = "Sem dados.",
+  compact,
+  virtualRows = false,
+  virtualHeight = 520,
+  rowHeight,
+  virtualThreshold = 120,
+}: DataTableProps<T>) {
   const [sorting, setSorting] = useState<SortingState>([]);
+  const [scrollTop, setScrollTop] = useState(0);
   const table = useReactTable({
     data, columns, state: { sorting, globalFilter },
     onSortingChange: setSorting,
@@ -23,8 +39,39 @@ export function DataTable<T>({ columns, data, globalFilter, onRowClick, empty = 
     getFilteredRowModel: getFilteredRowModel(),
   });
 
+  const rows = table.getRowModel().rows;
+  const estimatedRowHeight = rowHeight ?? (compact ? 36 : 42);
+  const useVirtual = virtualRows && rows.length >= virtualThreshold;
+  const overscan = 10;
+
+  const virtual = useMemo(() => {
+    if (!useVirtual) {
+      return {
+        start: 0,
+        end: rows.length,
+        top: 0,
+        bottom: 0,
+      };
+    }
+    const start = Math.max(0, Math.floor(scrollTop / estimatedRowHeight) - overscan);
+    const visibleCount = Math.ceil(virtualHeight / estimatedRowHeight) + (overscan * 2);
+    const end = Math.min(rows.length, start + visibleCount);
+    return {
+      start,
+      end,
+      top: start * estimatedRowHeight,
+      bottom: Math.max(0, (rows.length - end) * estimatedRowHeight),
+    };
+  }, [useVirtual, rows.length, scrollTop, estimatedRowHeight, virtualHeight]);
+
+  const visibleRows = useVirtual ? rows.slice(virtual.start, virtual.end) : rows;
+
   return (
-    <div className="overflow-auto border border-slate-200 rounded-lg bg-white">
+    <div
+      className="overflow-auto border border-slate-200 rounded-lg bg-white"
+      style={useVirtual ? { maxHeight: virtualHeight } : undefined}
+      onScroll={useVirtual ? (e) => setScrollTop(e.currentTarget.scrollTop) : undefined}
+    >
       <table className="min-w-full text-sm">
         <thead className="bg-slate-50 border-b border-slate-200 sticky top-0">
           {table.getHeaderGroups().map((hg) => (
@@ -48,10 +95,15 @@ export function DataTable<T>({ columns, data, globalFilter, onRowClick, empty = 
           ))}
         </thead>
         <tbody className="divide-y divide-slate-100">
-          {table.getRowModel().rows.length === 0 && (
+          {rows.length === 0 && (
             <tr><td colSpan={columns.length} className="text-center py-8 text-slate-400">{empty}</td></tr>
           )}
-          {table.getRowModel().rows.map((row) => (
+          {useVirtual && virtual.top > 0 && (
+            <tr>
+              <td colSpan={columns.length} style={{ height: virtual.top, padding: 0, border: 0 }} />
+            </tr>
+          )}
+          {visibleRows.map((row) => (
             <tr key={row.id}
                 className={cn(onRowClick && "cursor-pointer hover:bg-brand-50/50", compact ? "text-xs" : "")}
                 onClick={() => onRowClick?.(row.original)}>
@@ -62,6 +114,11 @@ export function DataTable<T>({ columns, data, globalFilter, onRowClick, empty = 
               ))}
             </tr>
           ))}
+          {useVirtual && virtual.bottom > 0 && (
+            <tr>
+              <td colSpan={columns.length} style={{ height: virtual.bottom, padding: 0, border: 0 }} />
+            </tr>
+          )}
         </tbody>
       </table>
     </div>

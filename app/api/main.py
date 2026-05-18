@@ -1,8 +1,8 @@
 """API FastAPI ÔÇö Mega APS."""
 from __future__ import annotations
 
-from fastapi import FastAPI, HTTPException, Depends
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, HTTPException, Depends, Request
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from datetime import date
@@ -28,6 +28,8 @@ from app.licenca.rotas import router as licenca_router
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from pathlib import Path
+import hashlib
+import json
 import os
 
 config_store.init()
@@ -82,8 +84,21 @@ def pac_perfil(pec_id: int) -> dict:
     return p
 
 
+def _json_with_cache(payload: dict, request: Request, max_age: int = 300, private: bool = False):
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
+    etag = f'W/"{hashlib.sha1(raw).hexdigest()}"'
+    cache_scope = "private" if private else "public"
+    headers = {
+        "ETag": etag,
+        "Cache-Control": f"{cache_scope}, max-age={max_age}",
+    }
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    return JSONResponse(payload, headers=headers)
+
+
 @api.get("/municipio")
-def municipio() -> dict:
+def municipio(request: Request):
     """Retorna dados do munic├¡pio.
     Prioridade: 1) estado da licen├ºa (vem do servidor admin ap├│s cadastro)
                 2) settings (e-SUS ou .env)
@@ -103,7 +118,8 @@ def municipio() -> dict:
     if ibge and populacao == 0:
         populacao = _buscar_populacao_ibge(ibge)
 
-    return {"ibge": ibge, "nome": nome, "populacao": populacao}
+    payload = {"ibge": ibge, "nome": nome, "populacao": populacao}
+    return _json_with_cache(payload, request, max_age=300, private=False)
 
 
 _pop_cache: dict[str, int] = {}
@@ -134,8 +150,8 @@ def _buscar_populacao_ibge(ibge: str) -> int:
 
 
 @api.get("/componentes")
-def componentes() -> dict:
-    return COMPONENTES
+def componentes(request: Request):
+    return _json_with_cache(COMPONENTES, request, max_age=3600, private=False)
 
 
 # ============ Configura├º├Áes ============
@@ -732,7 +748,7 @@ def historico_indicador(
 
 
 @api.get("/indicadores/codigo/{codigo}/{ano}/{quadrimestre}/filtros", dependencies=[Depends(require_read)])
-def detalhe_filtros(codigo: str, ano: int, quadrimestre: int) -> dict:
+def detalhe_filtros(codigo: str, ano: int, quadrimestre: int, request: Request):
     """Lista distinct de equipes e UBS presentes no detalhe (popula dropdowns)."""
     linhas = _detalhe_cached(codigo, ano, quadrimestre)
     eq = {}
@@ -751,10 +767,11 @@ def detalhe_filtros(codigo: str, ano: int, quadrimestre: int) -> dict:
             if key not in ubs:
                 ubs[key] = {"nu_cnes": cnes_, "no_unidade_saude": usn, "qt": 0}
             ubs[key]["qt"] += 1
-    return {
+    payload = {
         "equipes": sorted(eq.values(), key=lambda x: -x["qt"]),
         "unidades": sorted(ubs.values(), key=lambda x: -x["qt"]),
     }
+    return _json_with_cache(payload, request, max_age=900, private=True)
 
 @api.get("/", response_class=HTMLResponse)
 def index() -> str:
@@ -823,14 +840,14 @@ def _nota_previne(valor: float, meta: float, invertido: bool = False) -> float:
 
 
 @api.get("/indicadores/isf/{ano}/{quadrimestre}")
-def listar(ano: int, quadrimestre: int, user: dict = Depends(current_user)) -> dict:
+def listar(ano: int, quadrimestre: int, request: Request, user: dict = Depends(current_user)):
     scope = user_scope(user)
     # Cache de 24h s├│ para consultas sem escopo (dados do munic├¡pio inteiro)
     cache_key = f"isf_lista:{ano}:{quadrimestre}"
     if not scope:
         cached = _cd.get(cache_key)
         if cached is not None:
-            return cached
+            return _json_with_cache(cached, request, max_age=300, private=True)
 
     resultados = []
     for codigo, cls in INDICADORES.items():
@@ -847,6 +864,7 @@ def listar(ano: int, quadrimestre: int, user: dict = Depends(current_user)) -> d
                  "escopo": scope}
     if not scope:
         _cd.set_(cache_key, resultado)
+        return _json_with_cache(resultado, request, max_age=300, private=True)
     return resultado
 
 

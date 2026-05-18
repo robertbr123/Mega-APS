@@ -7,10 +7,11 @@ import {
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { preloadRoute, preloadIdleCommons } from "@/lib/lazyRoutes";
 import { usePeriodo } from "@/contexts/PeriodoContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import LicencaBanner from "./LicencaBanner";
 import LicencaBadge from "./LicencaBadge";
 
@@ -51,6 +52,24 @@ export default function Layout() {
   const [busca, setBusca] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
 
+  useEffect(() => {
+    const ric = (window as any).requestIdleCallback as undefined | ((cb: () => void) => number);
+    const cic = (window as any).cancelIdleCallback as undefined | ((id: number) => void);
+    let idleId: number | null = null;
+    let timerId: number | null = null;
+
+    if (typeof ric === "function") {
+      idleId = ric(() => preloadIdleCommons());
+    } else {
+      timerId = window.setTimeout(() => preloadIdleCommons(), 1200);
+    }
+
+    return () => {
+      if (idleId != null && typeof cic === "function") cic(idleId);
+      if (timerId != null) window.clearTimeout(timerId);
+    };
+  }, []);
+
   const visibleNav = nav.filter(i => !i.roles || i.roles.includes(user?.role ?? ""));
 
   return (
@@ -70,6 +89,8 @@ export default function Layout() {
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
           {visibleNav.map(({ to, label, icon: Icon }) => (
             <NavLink key={to} to={to} end={to === "/"}
+              onMouseEnter={() => preloadRoute(to)}
+              onFocus={() => preloadRoute(to)}
               className={({ isActive }) => cn(
                 "flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors",
                 isActive ? "bg-white/15 text-white" : "text-white/70 hover:bg-white/10 hover:text-white",

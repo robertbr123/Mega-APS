@@ -1,15 +1,100 @@
 const BASE = "/api";
+const DEFAULT_TIMEOUT_MS = 15_000;
+const DEFAULT_RETRIES = 2;
 
 // Callback global invocado quando qualquer chamada recebe 402 (licenca invalida)
 // Preenchido pelo LicencaGuard em App.tsx
 export let on402: (() => void) | null = null;
 export function set402Handler(fn: () => void) { on402 = fn; }
 
-async function getJSON<T>(path: string): Promise<T> {
-  const res = await fetch(`${BASE}${path}`);
-  if (res.status === 402) { on402?.(); }
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${path}`);
-  return res.json();
+type RequestOpts = {
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  body?: unknown;
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  retries?: number;
+};
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function shouldRetry(method: string, status?: number, err?: unknown): boolean {
+  const m = method.toUpperCase();
+  const idempotent = m === "GET" || m === "HEAD";
+  if (!idempotent) return false;
+  if (status != null) return [408, 425, 429, 500, 502, 503, 504].includes(status);
+  return !!err;
+}
+
+async function readError(res: Response): Promise<string> {
+  try {
+    const j = await res.json();
+    return j?.detail || j?.message || `${res.status} ${res.statusText}`;
+  } catch {
+    try {
+      const t = await res.text();
+      return t || `${res.status} ${res.statusText}`;
+    } catch {
+      return `${res.status} ${res.statusText}`;
+    }
+  }
+}
+
+async function requestJSON<T>(path: string, opts: RequestOpts = {}): Promise<T> {
+  const method = opts.method ?? "GET";
+  const retries = opts.retries ?? DEFAULT_RETRIES;
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const isJsonBody = opts.body != null && !(opts.body instanceof URLSearchParams) && typeof opts.body !== "string";
+      const res = await fetch(`${BASE}${path}`, {
+        method,
+        headers: {
+          ...(isJsonBody ? { "Content-Type": "application/json" } : {}),
+          ...(opts.headers ?? {}),
+        },
+        body: opts.body == null ? undefined : (isJsonBody ? JSON.stringify(opts.body) : (opts.body as BodyInit)),
+        signal: controller.signal,
+      });
+
+      if (res.status === 402) on402?.();
+
+      if (!res.ok) {
+        if (attempt < retries && shouldRetry(method, res.status)) {
+          const backoff = (300 * (2 ** attempt)) + Math.floor(Math.random() * 250);
+          await sleep(backoff);
+          continue;
+        }
+        const httpErr: any = new Error(`${await readError(res)} — ${path}`);
+        httpErr.status = res.status;
+        throw httpErr;
+      }
+
+      return await res.json();
+    } catch (err: any) {
+      lastError = err;
+      const aborted = err?.name === "AbortError";
+      const status = typeof err?.status === "number" ? err.status : undefined;
+      if (attempt < retries && shouldRetry(method, status, status == null ? err : undefined)) {
+        const backoff = (300 * (2 ** attempt)) + Math.floor(Math.random() * 250);
+        await sleep(backoff);
+        continue;
+      }
+      if (aborted) throw new Error(`Tempo esgotado (${timeoutMs}ms) — ${path}`);
+      throw err;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  throw (lastError instanceof Error ? lastError : new Error(`Falha na requisição — ${path}`));
+}
+
+function getJSON<T>(path: string): Promise<T> {
+  return requestJSON<T>(path, { method: "GET" });
 }
 
 export type Municipio = { ibge: string; nome: string; populacao: number };
@@ -125,22 +210,20 @@ export const api = {
     }>("/auth/perfis"),
 
   salvarPermissoesPerfil: (role: string, codigos_enabled: Record<string, boolean>) =>
-    fetch(`/api/auth/perfis/${role}/permissoes`, {
+    requestJSON(`/auth/perfis/${role}/permissoes`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ codigos_enabled }),
-    }).then(async r => { if (!r.ok) throw new Error((await r.json()).detail || "erro"); return r.json(); }),
+      body: { codigos_enabled },
+      retries: 0,
+    }),
 
   resetPermissoesPerfil: (role: string) =>
-    fetch(`/api/auth/perfis/${role}/reset`, { method: "POST" })
-      .then(async r => { if (!r.ok) throw new Error((await r.json()).detail || "erro"); return r.json(); }),
+    requestJSON(`/auth/perfis/${role}/reset`, { method: "POST", retries: 0 }),
 
   excluirUsuario: (uid: number) =>
-    fetch(`/api/auth/users/${uid}`, { method: "DELETE" })
-      .then(async r => { if (!r.ok) throw new Error((await r.json()).detail || "erro"); return r.json(); }),
+    requestJSON(`/auth/users/${uid}`, { method: "DELETE", retries: 0 }),
 
   completarOnboard: () =>
-    fetch("/api/auth/me/onboard", { method: "POST" }).then(r => r.json()),
+    requestJSON("/auth/me/onboard", { method: "POST", retries: 0 }),
 
   // compat antiga
   listarISF: (ano: number, q: number) =>
