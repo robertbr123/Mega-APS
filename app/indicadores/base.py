@@ -27,9 +27,33 @@ class ResultadoIndicador:
     qt_atingiu: int = 0
     qt_nao_alcancou: int = 0
     qt_pendente: int = 0
+    # Modelo de financiamento: "LEGADO" (Previne Brasil/ISF) | "VIGENTE" (SIAPS)
+    modelo: str = field(init=False, default="VIGENTE")
+    # Conceito do modelo vigente (Ótimo/Bom/Suficiente/Regular). Vazio enquanto
+    # os cortes da NT 6/2025 não estiverem preenchidos em faixas.FAIXAS.
+    conceito: str = field(init=False, default="")
+    conceito_label: str = field(init=False, default="")
+    conceito_valor: float = field(init=False, default=0.0)
+    # Escore do CVAT (Componente II) — 0 nos indicadores de Qualidade
+    escore: float = field(init=False, default=0.0)
 
     def __post_init__(self) -> None:
-        self.valor = round(100 * self.numerador / self.denominador, 2) if self.denominador else 0.0
+        # ISF = Previne Brasil (encerrado) → legado; demais componentes = vigente
+        self.modelo = "LEGADO" if self.componente == "ISF" else "VIGENTE"
+        # Escala do valor: percentual (100*num/den) ou média (num/den, ex. M1)
+        from app.indicadores.faixas import escala_indicador, classificar_indicador, CONCEITO_LABEL
+        if not self.denominador:
+            self.valor = 0.0
+        elif escala_indicador(self.codigo) == "media":
+            self.valor = round(self.numerador / self.denominador, 2)
+        else:
+            self.valor = round(100 * self.numerador / self.denominador, 2)
+        # Conceito só existe no modelo vigente e quando os cortes estão preenchidos
+        if self.modelo == "VIGENTE":
+            self.conceito, self.conceito_valor = classificar_indicador(
+                self.codigo, self.valor, self.invertido
+            )
+            self.conceito_label = CONCEITO_LABEL.get(self.conceito, "")
 
     def atingiu_meta(self) -> bool:
         # Indicador invertido = quanto menor, melhor (meta é teto, não piso)

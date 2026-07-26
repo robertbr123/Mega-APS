@@ -43,3 +43,39 @@ export function formatCNS(v?: string | null): string {
   if (n.length !== 15) return v;
   return `${n.slice(0,3)} ${n.slice(3,7)} ${n.slice(7,11)} ${n.slice(11)}`;
 }
+
+// ---------------------------------------------------------------------------
+// Conceito do modelo vigente (SIAPS): Ótimo / Bom / Suficiente / Regular.
+// Substitui o binário verde/vermelho por 4 faixas de cor.
+// ---------------------------------------------------------------------------
+export type Conceito = "OTIMO" | "BOM" | "SUFICIENTE" | "REGULAR" | "";
+
+export const CONCEITO_LABEL: Record<string, string> = {
+  OTIMO: "Ótimo", BOM: "Bom", SUFICIENTE: "Suficiente", REGULAR: "Regular",
+};
+
+/** Classes Tailwind (texto/fundo/borda) para o selo de conceito. */
+export function conceitoClasses(c?: string): string {
+  switch (c) {
+    case "OTIMO":      return "text-emerald-700 bg-emerald-50 border-emerald-200";
+    case "BOM":        return "text-lime-700 bg-lime-50 border-lime-200";
+    case "SUFICIENTE": return "text-amber-700 bg-amber-50 border-amber-200";
+    case "REGULAR":    return "text-red-700 bg-red-50 border-red-200";
+    default:           return "text-slate-500 bg-slate-50 border-slate-200";
+  }
+}
+
+/** Cor sólida (para gráficos/barras) por conceito. */
+export function conceitoCor(c?: string): string {
+  switch (c) {
+    case "OTIMO":      return "#059669"; // emerald-600
+    case "BOM":        return "#65a30d"; // lime-600
+    case "SUFICIENTE": return "#d97706"; // amber-600
+    case "REGULAR":    return "#dc2626"; // red-600
+    default:           return "#94a3b8"; // slate-400
+  }
+}
+
+export function conceitoLabel(c?: string): string {
+  return c ? (CONCEITO_LABEL[c] ?? c) : "—";
+}

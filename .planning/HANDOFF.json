@@ -1,0 +1,70 @@
+{
+  "version": "1.0",
+  "timestamp": "2026-07-26T06:23:33.246Z",
+  "source": "auto-postool",
+  "partial": false,
+  "phase": null,
+  "phase_name": null,
+  "phase_dir": null,
+  "plan": null,
+  "task": null,
+  "total_tasks": null,
+  "status": "auto-checkpoint",
+  "completed_tasks": [],
+  "remaining_tasks": [],
+  "blockers": [],
+  "human_actions_pending": [],
+  "decisions": [],
+  "uncommitted_files": [
+    {
+      "status": "M",
+      "path": "app/indicadores/base.py"
+    },
+    {
+      "status": "M",
+      "path": "app/indicadores/registry.py"
+    },
+    {
+      "status": "M",
+      "path": "app/indicadores/vinculo.py"
+    },
+    {
+      "status": "M",
+      "path": "frontend/src/lib/api.ts"
+    },
+    {
+      "status": "M",
+      "path": "frontend/src/lib/utils.ts"
+    },
+    {
+      "status": "M",
+      "path": "frontend/src/pages/ComponentePage.tsx"
+    },
+    {
+      "status": "M",
+      "path": "frontend/src/pages/IndicadoresList.tsx"
+    },
+    {
+      "status": "??",
+      "path": ".planning/"
+    },
+    {
+      "status": "??",
+      "path": "CLAUDE.md"
+    },
+    {
+      "status": "??",
+      "path": "app/indicadores/cvat_config.py"
+    },
+    {
+      "status": "??",
+      "path": "app/indicadores/faixas.py"
+    },
+    {
+      "status": "??",
+      "path": "docs/HANDOFF-modelo-vigente.md"
+    }
+  ],
+  "next_action": null,
+  "context_notes": "Recent commits:\na3f0800 update versao\n19a0d23 CORECAO 44\n8c8a226 correcao\n5b6389a IS2\nc5219cc ATUALIZACAO DO INDICADOR"
+}

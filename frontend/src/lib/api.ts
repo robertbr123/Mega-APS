@@ -113,11 +113,18 @@ export type Indicador = {
   atingiu_meta: boolean;
   nota_tecnica: string;
   calculado_em: string;
+  // Modelo vigente (SIAPS) — ausentes/neutros no bloco ISF (legado)
+  modelo?: "LEGADO" | "VIGENTE";
+  conceito?: "" | "OTIMO" | "BOM" | "SUFICIENTE" | "REGULAR";
+  conceito_label?: string;
+  conceito_valor?: number;
+  escore?: number;
 };
 
 export type Componente = {
   nome: string;
   codigos: string[];
+  modelo?: "LEGADO" | "VIGENTE";
 };
 
 export type DetalheLinha = Record<string, any> & {

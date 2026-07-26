@@ -4,7 +4,7 @@ import { api, Indicador } from "@/lib/api";
 import { usePeriodo } from "@/contexts/PeriodoContext";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
-import { fmtInt, fmtPct, cn } from "@/lib/utils";
+import { fmtInt, fmtPct, cn, conceitoClasses, conceitoCor, conceitoLabel } from "@/lib/utils";
 import { CheckCircle2, AlertTriangle, ChevronRight, TrendingUp, Award } from "lucide-react";
 
 function notaColor(nota: number) {
@@ -15,9 +15,17 @@ function notaColor(nota: number) {
 import { ResponsiveContainer, RadialBarChart, RadialBar, PolarAngleAxis } from "recharts";
 
 function IndicatorMini({ ind }: { ind: Indicador }) {
+  // Modelo vigente com conceito calculado → usa as 4 faixas; senão, binário (legado)
+  const conc = ind.conceito || "";
+  const usaConceito = !!conc;
   const atingiu = ind.atingiu_meta;
-  const pct = Math.min(100, (ind.valor / (ind.meta || 1)) * 100);
-  const color = atingiu ? "#10b981" : pct >= 70 ? "#f59e0b" : "#f43f5e";
+  // Preenchimento do medidor: por conceito (0,25/0,5/0,75/1,0) ou por valor/meta (legado)
+  const pct = usaConceito
+    ? (ind.conceito_valor ?? 0) * 100
+    : Math.min(100, (ind.valor / (ind.meta || 1)) * 100);
+  const color = usaConceito
+    ? conceitoCor(conc)
+    : atingiu ? "#10b981" : pct >= 70 ? "#f59e0b" : "#f43f5e";
   return (
     <Link to={`/indicador/${ind.codigo}`} className="group block">
       <Card className="transition-shadow group-hover:shadow-md h-full">
@@ -33,16 +41,19 @@ function IndicatorMini({ ind }: { ind: Indicador }) {
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-semibold text-slate-500">{ind.codigo}</span>
-              {atingiu
-                ? <Badge variant="success"><CheckCircle2 className="h-3 w-3" /></Badge>
-                : <Badge variant="warning"><AlertTriangle className="h-3 w-3" /></Badge>}
+              {usaConceito
+                ? <span className={cn("inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold", conceitoClasses(conc))}>{conceitoLabel(conc)}</span>
+                : atingiu
+                  ? <Badge variant="success"><CheckCircle2 className="h-3 w-3" /></Badge>
+                  : <Badge variant="warning"><AlertTriangle className="h-3 w-3" /></Badge>}
             </div>
             <div className="text-sm font-medium text-slate-800 line-clamp-2 mt-0.5" title={ind.nome}>{ind.nome}</div>
             <div className="mt-1 flex items-baseline gap-2">
-              <span className={cn("text-xl font-semibold", atingiu ? "text-emerald-600" : "text-slate-800")}>
+              <span className="text-xl font-semibold text-slate-800">
                 {fmtPct(ind.valor)}
               </span>
-              <span className="text-[10px] text-slate-400">meta {fmtPct(ind.meta, 0)}</span>
+              {ind.escore ? <span className="text-[10px] text-slate-400">escore {ind.escore.toFixed(2)}</span>
+                          : <span className="text-[10px] text-slate-400">meta {fmtPct(ind.meta, 0)}</span>}
             </div>
             <div className="text-[11px] text-slate-500">
               {fmtInt(ind.numerador)} / {fmtInt(ind.denominador)}
@@ -102,16 +113,26 @@ export default function ComponentePage() {
 
   const info = DESCRICOES[componente] ?? { titulo: componente, subtitulo: "", fonte: "" };
   const isfFinal: number | undefined = (data as any)?.isf_final;
+  const legado = componente === "ISF";
+  // Distribuição por conceito (modelo vigente)
+  const comConceito = indicadores.filter(i => i.conceito);
+  const usaConceito = comConceito.length > 0;
+  const cont = (c: string) => comConceito.filter(i => i.conceito === c).length;
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold">{info.titulo}</h1>
+        <div className="flex items-center gap-3 flex-wrap">
+          <h1 className="text-2xl font-semibold">{info.titulo}</h1>
+          {legado
+            ? <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">Legado — Previne Brasil</span>
+            : <span className="inline-flex items-center rounded-full border border-brand-200 bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-700">Vigente — SIAPS</span>}
+        </div>
         <p className="text-sm text-slate-500">{info.subtitulo}</p>
         <p className="text-xs text-slate-400 mt-1">Fonte: {info.fonte} · {ano}/Q{quadrimestre}</p>
       </div>
 
-      {typeof isfFinal === "number" && (
+      {legado && typeof isfFinal === "number" && (
         <Card className="p-6 bg-gradient-to-br from-brand-50 to-slate-50 border-brand-200">
           <div className="flex items-center gap-4">
             <div className="h-16 w-16 rounded-full bg-white flex items-center justify-center border-2 border-brand-400 shrink-0">
@@ -133,22 +154,38 @@ export default function ComponentePage() {
         </Card>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      {usaConceito ? (
         <Card>
-          <CardHeader title="Metas atingidas" right={<CheckCircle2 className="h-5 w-5 text-emerald-500"/>} />
+          <CardHeader title="Distribuição por conceito (modelo vigente)" right={<Award className="h-5 w-5 text-brand-500"/>} />
           <CardBody>
-            <div className="text-3xl font-semibold">{atingidos} <span className="text-base text-slate-400 font-normal">/ {total}</span></div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {(["OTIMO","BOM","SUFICIENTE","REGULAR"] as const).map(c => (
+                <div key={c} className={cn("rounded-lg border px-3 py-2", conceitoClasses(c))}>
+                  <div className="text-2xl font-bold">{cont(c)}</div>
+                  <div className="text-xs font-medium">{conceitoLabel(c)}</div>
+                </div>
+              ))}
+            </div>
           </CardBody>
         </Card>
-        <Card>
-          <CardHeader title="Média geral" right={<TrendingUp className="h-5 w-5 text-brand-500"/>} />
-          <CardBody><div className="text-3xl font-semibold">{fmtPct(media)}</div></CardBody>
-        </Card>
-        <Card>
-          <CardHeader title="Pendentes" right={<AlertTriangle className="h-5 w-5 text-rose-500"/>} />
-          <CardBody><div className="text-3xl font-semibold">{total - atingidos}</div></CardBody>
-        </Card>
-      </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <Card>
+            <CardHeader title="Metas atingidas" right={<CheckCircle2 className="h-5 w-5 text-emerald-500"/>} />
+            <CardBody>
+              <div className="text-3xl font-semibold">{atingidos} <span className="text-base text-slate-400 font-normal">/ {total}</span></div>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHeader title="Média geral" right={<TrendingUp className="h-5 w-5 text-brand-500"/>} />
+            <CardBody><div className="text-3xl font-semibold">{fmtPct(media)}</div></CardBody>
+          </Card>
+          <Card>
+            <CardHeader title="Pendentes" right={<AlertTriangle className="h-5 w-5 text-rose-500"/>} />
+            <CardBody><div className="text-3xl font-semibold">{total - atingidos}</div></CardBody>
+          </Card>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4">
         {indicadores.map(i => <IndicatorMini key={i.codigo} ind={i} />)}

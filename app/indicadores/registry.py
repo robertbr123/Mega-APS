@@ -42,9 +42,9 @@ INDICADORES = {cls.codigo: cls for cls in CLASSES}
 
 
 COMPONENTES = {
-    "ISF":         {"nome": "ISF — Previne Brasil",                    "codigos": [c.codigo for c in CLASSES if c.componente == "ISF"]},
-    "QUALIDADE":   {"nome": "Qualidade eSF/eAP",                       "codigos": [c.codigo for c in CLASSES if c.componente == "QUALIDADE"]},
-    "SAUDE_BUCAL": {"nome": "Saúde Bucal eSB",                         "codigos": [c.codigo for c in CLASSES if c.componente == "SAUDE_BUCAL"]},
-    "EMULTI":      {"nome": "eMulti (multiprofissionais)",             "codigos": [c.codigo for c in CLASSES if c.componente == "EMULTI"]},
-    "VINCULO":     {"nome": "Vínculo e Acompanhamento Territorial",    "codigos": [c.codigo for c in CLASSES if c.componente == "VINCULO"]},
+    "ISF":         {"nome": "ISF — Previne Brasil",                    "modelo": "LEGADO",  "codigos": [c.codigo for c in CLASSES if c.componente == "ISF"]},
+    "QUALIDADE":   {"nome": "Qualidade eSF/eAP",                       "modelo": "VIGENTE", "codigos": [c.codigo for c in CLASSES if c.componente == "QUALIDADE"]},
+    "SAUDE_BUCAL": {"nome": "Saúde Bucal eSB",                         "modelo": "VIGENTE", "codigos": [c.codigo for c in CLASSES if c.componente == "SAUDE_BUCAL"]},
+    "EMULTI":      {"nome": "eMulti (multiprofissionais)",             "modelo": "VIGENTE", "codigos": [c.codigo for c in CLASSES if c.componente == "EMULTI"]},
+    "VINCULO":     {"nome": "Vínculo e Acompanhamento Territorial",    "modelo": "VIGENTE", "codigos": [c.codigo for c in CLASSES if c.componente == "VINCULO"]},
 }

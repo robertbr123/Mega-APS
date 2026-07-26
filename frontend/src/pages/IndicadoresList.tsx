@@ -26,7 +26,16 @@ export default function IndicadoresList() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-semibold">Indicadores ISF — {ano} / Q{quadrimestre}</h1>
+      <div className="flex items-center gap-3 flex-wrap">
+        <h1 className="text-2xl font-semibold">Indicadores ISF — {ano} / Q{quadrimestre}</h1>
+        <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">
+          Legado — Previne Brasil (encerrado)
+        </span>
+      </div>
+      <p className="text-xs text-slate-500 -mt-1">
+        Modelo antigo, mantido para histórico. O repasse hoje segue o cofinanciamento SIAPS
+        (Qualidade + Vínculo). Ver os componentes vigentes no menu.
+      </p>
       {isLoading && <div className="text-slate-400">Calculando...</div>}
 
       {showCard && (
