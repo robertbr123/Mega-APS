@@ -1,11 +1,11 @@
 import { useQueries } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { api, Indicador } from "@/lib/api";
+import { api, Indicador, AgregadoVigente } from "@/lib/api";
 import { usePeriodo } from "@/contexts/PeriodoContext";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
-import { fmtInt, fmtPct, cn } from "@/lib/utils";
-import { CheckCircle2, AlertTriangle, TrendingUp, ChevronRight, Activity, Heart, Smile, UsersRound, Link2, Lock } from "lucide-react";
+import { fmtPct, cn, conceitoClasses, conceitoCor, conceitoLabel } from "@/lib/utils";
+import { CheckCircle2, AlertTriangle, ChevronRight, Activity, Heart, Smile, UsersRound, Link2, Lock, Award } from "lucide-react";
 import { AlertasPanel } from "@/components/AlertasPanel";
 import { useAuth } from "@/contexts/AuthContext";
 
@@ -16,6 +16,21 @@ const COMPONENTES = [
   { id: "EMULTI",      nome: "eMulti",                  icon: UsersRound, cor: "text-violet-600" },
   { id: "VINCULO",     nome: "Vínculo Territorial",     icon: Link2,      cor: "text-emerald-600" },
 ];
+
+const CONCEITOS = ["OTIMO", "BOM", "SUFICIENTE", "REGULAR"] as const;
+
+// Headline de cada componente: nota/escore vigente (SIAPS) ou isf_final (legado).
+function headline(compId: string, data: any): { valor?: number; conceito?: string; rotulo: string; legado: boolean } {
+  if (compId === "ISF") {
+    return { valor: data?.isf_final, rotulo: "Nota Previne", legado: true };
+  }
+  const v: AgregadoVigente | undefined = data?.vigente;
+  if (v && !v.erro) {
+    const valor = v.tipo === "CVAT" ? v.escore : v.nota;
+    return { valor, conceito: v.conceito, rotulo: v.tipo === "CVAT" ? "Escore CVAT" : "Nota", legado: false };
+  }
+  return { rotulo: "Nota", legado: false };
+}
 
 export default function Dashboard() {
   const { ano, quadrimestre } = usePeriodo();
@@ -30,6 +45,8 @@ export default function Dashboard() {
   });
 
   const loading = qs.some(q => q.isLoading);
+
+  // Todos os indicadores (achatados) para a tabela e a distribuição.
   const todos: Array<{ comp: string; ind: Indicador }> = [];
   qs.forEach((q, i) => {
     const compId = COMPONENTES[i].id;
@@ -38,18 +55,27 @@ export default function Dashboard() {
     });
   });
 
+  // Distribuição por conceito (só indicadores do modelo vigente, que têm conceito).
+  const comConceito = todos.filter(x => x.ind.conceito);
+  const usaConceito = comConceito.length > 0;
+  const contConceito = (c: string) => comConceito.filter(x => x.ind.conceito === c).length;
+
+  // Fallback binário (usado quando não há conceito — ex.: usuário com escopo de equipe).
   const atingidos = todos.filter(x => x.ind.atingiu_meta).length;
-  const total = todos.length;
-  const media = todos.reduce((s, x) => s + x.ind.valor, 0) / (total || 1);
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold">Dashboard {ano} / Q{quadrimestre}</h1>
+        <div className="flex items-center gap-3 flex-wrap">
+          <h1 className="text-2xl font-semibold">Dashboard {ano} / Q{quadrimestre}</h1>
+          <span className="inline-flex items-center rounded-full border border-brand-200 bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-700">
+            Modelo vigente · SIAPS
+          </span>
+        </div>
         <p className="text-sm text-slate-500">
           {temEscopo
             ? <>Visão <b>da sua equipe/UBS</b>. Os números refletem apenas os pacientes vinculados ao seu perfil.</>
-            : <>Visão consolidada dos 5 componentes de indicadores da APS (todas as unidades).</>}
+            : <>Panorama dos componentes de qualidade e vínculo da APS (todas as unidades).</>}
         </p>
       </div>
 
@@ -66,56 +92,95 @@ export default function Dashboard() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      {/* Distribuição por conceito (modelo vigente) ou fallback binário (escopo) */}
+      {usaConceito ? (
         <Card>
-          <CardHeader title="Metas atingidas" right={<CheckCircle2 className="h-5 w-5 text-emerald-500" />} />
+          <CardHeader
+            title="Distribuição por conceito"
+            subtitle={`${comConceito.length} indicadores do modelo vigente`}
+            right={<Award className="h-5 w-5 text-brand-500" />}
+          />
           <CardBody>
-            <div className="text-3xl font-semibold">{atingidos} <span className="text-base text-slate-400 font-normal">/ {total}</span></div>
-            <div className="text-xs text-slate-500 mt-1">indicadores com meta alcançada</div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {CONCEITOS.map(c => {
+                const n = contConceito(c);
+                const pct = comConceito.length ? Math.round(100 * n / comConceito.length) : 0;
+                return (
+                  <div key={c} className={cn("rounded-lg border px-3 py-2.5", conceitoClasses(c))}>
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="text-3xl font-bold leading-none">{n}</span>
+                      <span className="text-xs opacity-70">{pct}%</span>
+                    </div>
+                    <div className="text-xs font-medium mt-1">{conceitoLabel(c)}</div>
+                  </div>
+                );
+              })}
+            </div>
           </CardBody>
         </Card>
-        <Card>
-          <CardHeader title="Média geral" right={<TrendingUp className="h-5 w-5 text-brand-500" />} />
-          <CardBody>
-            <div className="text-3xl font-semibold">{fmtPct(media)}</div>
-            <div className="text-xs text-slate-500 mt-1">entre todos os {total} indicadores</div>
-          </CardBody>
-        </Card>
-        <Card>
-          <CardHeader title="Pendências" right={<AlertTriangle className="h-5 w-5 text-rose-500" />} />
-          <CardBody>
-            <div className="text-3xl font-semibold">{total - atingidos}</div>
-            <div className="text-xs text-slate-500 mt-1">abaixo da meta</div>
-          </CardBody>
-        </Card>
-      </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <Card>
+            <CardHeader title="Metas atingidas" right={<CheckCircle2 className="h-5 w-5 text-emerald-500" />} />
+            <CardBody><div className="text-3xl font-semibold">{atingidos} <span className="text-base text-slate-400 font-normal">/ {todos.length}</span></div></CardBody>
+          </Card>
+          <Card>
+            <CardHeader title="Indicadores" right={<Activity className="h-5 w-5 text-brand-500" />} />
+            <CardBody><div className="text-3xl font-semibold">{todos.length}</div></CardBody>
+          </Card>
+          <Card>
+            <CardHeader title="Pendências" right={<AlertTriangle className="h-5 w-5 text-rose-500" />} />
+            <CardBody><div className="text-3xl font-semibold">{todos.length - atingidos}</div></CardBody>
+          </Card>
+        </div>
+      )}
 
       <AlertasPanel />
 
-      {/* Tiles por componente */}
+      {/* Tiles por componente — nota/escore + conceito (SIAPS) */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {COMPONENTES.map((c, i) => {
           const data = qs[i].data;
           const inds = (data?.indicadores ?? []).filter((x: any) => !x.erro) as Indicador[];
-          const at = inds.filter(x => x.atingiu_meta).length;
+          const h = headline(c.id, data);
+          const temNota = typeof h.valor === "number";
           return (
             <Link key={c.id} to={`/comp/${c.id}`} className="block">
               <Card className="transition-shadow hover:shadow-md h-full">
                 <CardBody className="flex gap-4">
                   <c.icon className={cn("h-10 w-10 shrink-0", c.cor)} />
-                  <div className="flex-1">
-                    <div className="flex items-center justify-between">
-                      <div className="font-semibold text-slate-800">{c.nome}</div>
-                      <ChevronRight className="h-4 w-4 text-slate-300" />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="font-semibold text-slate-800 truncate">{c.nome}</div>
+                      <ChevronRight className="h-4 w-4 text-slate-300 shrink-0" />
                     </div>
-                    <div className="text-xs text-slate-500 mt-0.5">{inds.length} indicadores</div>
-                    {!loading && inds.length > 0 && (
-                      <div className="mt-2 flex gap-2 flex-wrap">
-                        <Badge variant="success">{at} OK</Badge>
-                        <Badge variant="warning">{inds.length - at} pendente{inds.length - at !== 1 ? "s" : ""}</Badge>
+                    <div className="flex items-center gap-2 mt-0.5">
+                      <span className={cn(
+                        "inline-flex items-center rounded-full border px-1.5 py-0.5 text-[10px] font-medium",
+                        h.legado ? "border-amber-200 bg-amber-50 text-amber-700" : "border-brand-200 bg-brand-50 text-brand-700",
+                      )}>
+                        {h.legado ? "Legado" : "Vigente"}
+                      </span>
+                      <span className="text-xs text-slate-500">{inds.length} indicadores</span>
+                    </div>
+
+                    {qs[i].isLoading ? (
+                      <div className="text-xs text-slate-400 mt-3">calculando...</div>
+                    ) : temNota ? (
+                      <div className="mt-2 flex items-center gap-2">
+                        <span className="text-3xl font-bold tabular-nums" style={{ color: h.conceito ? conceitoCor(h.conceito) : undefined }}>
+                          {h.valor!.toFixed(2)}
+                        </span>
+                        <span className="text-slate-400 text-sm">/ 10</span>
+                        {h.conceito && (
+                          <span className={cn("ml-auto inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold", conceitoClasses(h.conceito))}>
+                            {conceitoLabel(h.conceito)}
+                          </span>
+                        )}
                       </div>
+                    ) : (
+                      <div className="text-xs text-slate-400 mt-3">{h.rotulo} indisponível neste escopo</div>
                     )}
-                    {qs[i].isLoading && <div className="text-xs text-slate-400 mt-2">calculando...</div>}
                   </div>
                 </CardBody>
               </Card>
@@ -124,10 +189,13 @@ export default function Dashboard() {
         })}
       </div>
 
-      {/* Todos os indicadores numa lista compacta */}
+      {/* Tabela de todos os indicadores — com conceito */}
       <Card>
-        <CardHeader title="Todos os indicadores" subtitle={`${total} indicadores · ${atingidos} atingem a meta`} />
-        <CardBody className="p-0">
+        <CardHeader
+          title="Todos os indicadores"
+          subtitle={usaConceito ? `${todos.length} indicadores · conceito do modelo vigente` : `${todos.length} indicadores · ${atingidos} atingem a meta`}
+        />
+        <CardBody className="p-0 overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left">
               <tr>
@@ -135,8 +203,7 @@ export default function Dashboard() {
                 <th className="px-4 py-2 font-medium text-slate-600">Componente</th>
                 <th className="px-4 py-2 font-medium text-slate-600">Indicador</th>
                 <th className="px-4 py-2 font-medium text-slate-600 text-right">Valor</th>
-                <th className="px-4 py-2 font-medium text-slate-600 text-right">Meta</th>
-                <th className="px-4 py-2 font-medium text-slate-600">Status</th>
+                <th className="px-4 py-2 font-medium text-slate-600">{usaConceito ? "Conceito" : "Status"}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -147,14 +214,15 @@ export default function Dashboard() {
                     <td className="px-4 py-2 font-medium">
                       <Link to={`/indicador/${ind.codigo}`} className="text-brand-700 hover:underline">{ind.codigo}</Link>
                     </td>
-                    <td className="px-4 py-2 text-xs text-slate-500">{compInfo?.nome ?? comp}</td>
+                    <td className="px-4 py-2 text-xs text-slate-500 whitespace-nowrap">{compInfo?.nome ?? comp}</td>
                     <td className="px-4 py-2">{ind.nome}</td>
-                    <td className={cn("px-4 py-2 text-right font-medium tabular-nums", ind.atingiu_meta ? "text-emerald-600" : "text-slate-800")}>{fmtPct(ind.valor)}</td>
-                    <td className="px-4 py-2 text-right text-slate-500 tabular-nums">{fmtPct(ind.meta, 0)}</td>
+                    <td className="px-4 py-2 text-right font-medium tabular-nums text-slate-800">{fmtPct(ind.valor)}</td>
                     <td className="px-4 py-2">
-                      {ind.atingiu_meta
-                        ? <Badge variant="success"><CheckCircle2 className="h-3 w-3"/>OK</Badge>
-                        : <Badge variant="warning"><AlertTriangle className="h-3 w-3"/>Pendente</Badge>}
+                      {ind.conceito
+                        ? <span className={cn("inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold", conceitoClasses(ind.conceito))}>{conceitoLabel(ind.conceito)}</span>
+                        : ind.atingiu_meta
+                          ? <Badge variant="success"><CheckCircle2 className="h-3 w-3" />OK</Badge>
+                          : <Badge variant="warning"><AlertTriangle className="h-3 w-3" />Pendente</Badge>}
                     </td>
                   </tr>
                 );
