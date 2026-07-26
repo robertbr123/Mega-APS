@@ -167,14 +167,19 @@ def nota_componente(resultados: list) -> float:
     """Nota 0–10 do componente = 10 * Σ(valor*peso) / Σ(peso).
 
     Considera apenas indicadores com peso e conceito definidos.
+    Aceita tanto objetos ResultadoIndicador quanto dicts (to_dict()), pois o
+    endpoint da API trabalha com os dicts serializados.
     """
+    def _campo(r, nome, default=None):
+        return r.get(nome, default) if isinstance(r, dict) else getattr(r, nome, default)
+
     soma_peso = 0.0
     soma_val = 0.0
     for r in resultados:
-        cfg = FAIXAS.get(getattr(r, "codigo", ""), {})
+        cfg = FAIXAS.get(_campo(r, "codigo", ""), {})
         peso = cfg.get("peso")
-        valor_conceito = getattr(r, "conceito_valor", 0.0)
-        if peso and getattr(r, "conceito", ""):
+        valor_conceito = _campo(r, "conceito_valor", 0.0) or 0.0
+        if peso and _campo(r, "conceito", ""):
             soma_peso += peso
             soma_val += valor_conceito * peso
     if not soma_peso:

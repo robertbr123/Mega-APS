@@ -114,6 +114,8 @@ export default function ComponentePage() {
   const info = DESCRICOES[componente] ?? { titulo: componente, subtitulo: "", fonte: "" };
   const isfFinal: number | undefined = (data as any)?.isf_final;
   const legado = componente === "ISF";
+  const vig = data!.vigente;                       // agregado do modelo vigente (SIAPS)
+  const vigNota = vig?.tipo === "CVAT" ? vig.escore : vig?.nota;
   // Distribuição por conceito (modelo vigente)
   const comConceito = indicadores.filter(i => i.conceito);
   const usaConceito = comConceito.length > 0;
@@ -148,6 +150,36 @@ export default function ComponentePage() {
               </div>
               <div className="text-xs text-slate-500 mt-1">
                 Média ponderada das notas dos {total} indicadores (fórmula Previne Brasil: valor/meta × 10, teto 10)
+              </div>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {!legado && vig && !vig.erro && typeof vigNota === "number" && (
+        <Card className={cn("p-6 border", conceitoClasses(vig.conceito || ""))}>
+          <div className="flex items-center gap-4">
+            <div className="h-16 w-16 rounded-full bg-white/70 flex items-center justify-center border-2 shrink-0"
+                 style={{ borderColor: conceitoCor(vig.conceito || "") }}>
+              <Award className="h-8 w-8" style={{ color: conceitoCor(vig.conceito || "") }} />
+            </div>
+            <div className="flex-1">
+              <div className="text-sm uppercase tracking-wide font-medium opacity-80">
+                {vig.tipo === "CVAT" ? "Escore do Vínculo (CVAT)" : "Nota do componente (Qualidade)"}
+              </div>
+              <div className="flex items-baseline gap-2">
+                <span className="text-5xl font-bold">{vigNota.toFixed(2)}</span>
+                <span className="opacity-50 text-xl">/ 10</span>
+                {vig.conceito && (
+                  <span className={cn("ml-1 inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold", conceitoClasses(vig.conceito))}>
+                    {conceitoLabel(vig.conceito)}
+                  </span>
+                )}
+              </div>
+              <div className="text-xs opacity-70 mt-1">
+                {vig.tipo === "CVAT"
+                  ? `Cadastro ${(vig.escore_cadastro ?? 0).toFixed(2)} + Acompanhamento ${(vig.escore_acompanhamento ?? 0).toFixed(2)} · Portaria SAPS/MS 161/2024 (cálculo local aproximado)`
+                  : `Σ(conceito × peso) ÷ Σ(peso) × 10 · bandas do modelo vigente (SIAPS)`}
               </div>
             </div>
           </div>

@@ -13,6 +13,11 @@ IMPORTANTE: isto SUBSTITUI a aproximação atual V1/V2/V3 do módulo vinculo.py.
 """
 from __future__ import annotations
 
+# Rótulo/valor do conceito são compartilhados com o motor da Qualidade (faixas.py)
+# para manter uma única fonte de verdade dos nomes "Ótimo/Bom/Suficiente/Regular".
+# vinculo.py consome via cv.CONCEITO_LABEL / cv.CONCEITO_VALOR.
+from app.indicadores.faixas import CONCEITO_LABEL, CONCEITO_VALOR  # noqa: F401
+
 # ---------------------------------------------------------------------------
 # DIMENSÃO CADASTRO
 # ---------------------------------------------------------------------------

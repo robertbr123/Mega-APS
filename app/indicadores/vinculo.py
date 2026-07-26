@@ -67,8 +67,20 @@ class _BaseVinculo(IndicadorBase):
         return {"ini": ini, "fim": fim, "pop": self._pop_parametro()}
 
     def _pop_parametro(self) -> int:
-        # [APROX-2] usa a população do município (settings). Sem tipo de equipe/porte
-        # no star-schema, não dá para aplicar POP_PARAMETRO por equipe aqui.
+        # [APROX-2] usa a população do município. Sem tipo de equipe/porte no
+        # star-schema, não dá para aplicar POP_PARAMETRO por equipe aqui.
+        # Fonte de verdade: config_store (gravado pelo admin no cadastro inicial,
+        # rota PUT /config); só cai para settings.populacao se não houver override.
+        # A auto-descoberta em config.py não funciona neste banco (não há
+        # tb_municipio), então settings.populacao costuma vir 0 — por isso o
+        # config_store precisa ter prioridade, ou o CVAT zeraria silenciosamente.
+        try:
+            from app import config_store
+            pop = config_store.get("municipio.populacao", None)
+            if pop:
+                return int(pop)
+        except Exception:
+            pass
         return int(getattr(settings, "populacao", 0) or 0)
 
     def _resultado(self, indice: float, pontos: float, tabela) -> ResultadoIndicador:

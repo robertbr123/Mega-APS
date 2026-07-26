@@ -518,11 +518,50 @@ def listar_por_componente(
             resultados.append({"codigo": codigo, "erro": str(e)})
     notas = [r["nota"] for r in resultados if "nota" in r]
     final = round(sum(notas) / len(notas), 2) if notas else 0.0
-    return {"componente": comp, "nome": info["nome"],
-            "ano": ano, "quadrimestre": quadrimestre,
-            "indicadores": resultados,
-            "isf_final": final, "qt_indicadores": len(notas),
-            "escopo": user_scope(user)}
+    resposta = {"componente": comp, "nome": info["nome"],
+                "modelo": info["modelo"],
+                "ano": ano, "quadrimestre": quadrimestre,
+                "indicadores": resultados,
+                "isf_final": final, "qt_indicadores": len(notas),
+                "escopo": user_scope(user)}
+    # Modelo vigente (SIAPS): nota/escore próprios do componente, além do
+    # isf_final legado (média Previne, mantido para comparação/compatibilidade).
+    if info["modelo"] == "VIGENTE":
+        resposta["vigente"] = _agregado_vigente(comp, resultados, ano, quadrimestre)
+    return resposta
+
+
+def _agregado_vigente(comp: str, resultados: list[dict], ano: int, q: int) -> dict:
+    """Agrega o componente pelo modelo vigente.
+
+    - VINCULO: Escore Final CVAT = Cadastro (X) + Acompanhamento (Y), 0–10.
+    - QUALIDADE/SAUDE_BUCAL/EMULTI: nota 0–10 = 10·Σ(conceito·peso)/Σ(peso),
+      classificada nas bandas do componente (faixas.BANDAS_COMPONENTE).
+    """
+    from app.indicadores import faixas
+    if comp == "VINCULO":
+        try:
+            from app.indicadores.vinculo import calcular_cvat
+            cvat = calcular_cvat(ano, q)
+            return {
+                "tipo": "CVAT",
+                "escore": cvat["escore_final"],
+                "conceito": cvat["conceito"],
+                "conceito_label": cvat["conceito_label"],
+                "escore_cadastro": cvat["escore_cadastro"],
+                "escore_acompanhamento": cvat["escore_acompanhamento"],
+            }
+        except Exception as e:
+            return {"tipo": "CVAT", "erro": str(e)}
+    # Sem nenhum conceito nos resultados (ex.: usuário com escopo de equipe, cujo
+    # caminho não recalcula conceito) → não há nota vigente confiável; sinaliza
+    # erro para o front ocultar o card em vez de exibir 0,00/Regular enganoso.
+    if not any(r.get("conceito") for r in resultados):
+        return {"tipo": "QUALIDADE", "erro": "conceito indisponível no escopo atual"}
+    nota = faixas.nota_componente(resultados)
+    conceito, label = faixas.classificar_componente(comp, nota)
+    return {"tipo": "QUALIDADE", "nota": nota,
+            "conceito": conceito, "conceito_label": label}
 
 
 @api.get("/indicadores/codigo/{codigo}/{ano}/{quadrimestre}")

@@ -4,7 +4,16 @@
       "Bash(python -c \"import ast; [ast.parse\\(open\\(f, encoding='utf-8'\\).read\\(\\)\\) for f in ['app/api/routes_painel.py','app/api/main.py','app/licenca/middleware.py']]; print\\('OK python'\\)\")",
       "Bash(npx tsc *)",
       "Bash(npx vite *)",
-      "Bash(python -c ' *)"
+      "Bash(python -c ' *)",
+      "Bash(python -c \"import psycopg2; print\\('psycopg2 OK'\\)\")",
+      "Bash(python -c \"import psycopg; print\\('psycopg OK'\\)\")",
+      "PowerShell(git *)",
+      "Bash(python -m app.db.connection)",
+      "Bash(python -c \"import app.main; print\\('IMPORT main OK'\\)\")",
+      "Bash(python \"C:/Users/ADMINI~1/AppData/Local/Temp/2/claude/C--Users-Administrador-Documents-GitHub-Mega-APS/70cfc356-e7d8-4e53-b3cf-7e53a744c77b/scratchpad/verifica_colunas.py\")",
+      "Bash(PYTHONPATH=\"C:/Users/Administrador/Documents/GitHub/Mega APS\" python \"C:/Users/ADMINI~1/AppData/Local/Temp/2/claude/C--Users-Administrador-Documents-GitHub-Mega-APS/70cfc356-e7d8-4e53-b3cf-7e53a744c77b/scratchpad/roda_cvat.py\" 2025 3)",
+      "Bash(PYTHONPATH=\"C:/Users/Administrador/Documents/GitHub/Mega APS\" python \"C:/Users/ADMINI~1/AppData/Local/Temp/2/claude/C--Users-Administrador-Documents-GitHub-Mega-APS/70cfc356-e7d8-4e53-b3cf-7e53a744c77b/scratchpad/smoke_todos.py\" 2025 3)",
+      "Bash(PYTHONPATH=\"C:/Users/Administrador/Documents/GitHub/Mega APS\" python \"C:/Users/ADMINI~1/AppData/Local/Temp/2/claude/C--Users-Administrador-Documents-GitHub-Mega-APS/70cfc356-e7d8-4e53-b3cf-7e53a744c77b/scratchpad/testa_endpoint.py\")"
     ]
   }
 }

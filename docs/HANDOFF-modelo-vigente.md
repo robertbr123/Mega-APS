@@ -51,18 +51,45 @@ de cada ficha traz a régua de corte do indicador).
 3. **Elo MICI↔MICDT** por cidadão inexistente → fator 1,5 não aplicado (só 0,75).
 4. **Satisfação "Meu SUS Digital"** externa ao PEC → bônus = 0.
 
-## ✅ CHECKLIST DE VERIFICAÇÃO (rodar no Windows com o banco e-SUS ligado)
-O ambiente Mac de desenvolvimento **não tem psycopg nem o Postgres**, então
-**nenhum SQL foi executado**. Na produção Windows:
-1. `run-all.bat` → confirmar que a API sobe sem erro de import.
-2. Abrir cada componente vigente no front (Qualidade, Bucal, eMulti) → ver as
-   4 cores de conceito + distribuição; conferir 1–2 indicadores manualmente.
-3. **Testar o SQL novo do Vínculo** (`vinculo.py` V1/V2/V3 e `calcular_cvat`).
-   O `docs/schema.md` NÃO cobre o star-schema (`tb_fat_*`/`tb_dim_*`); confirmar
-   nomes reais de coluna com `python -m app.db.schema_busca fat_cad_individual --cols`.
-   Pontos de risco: `tb_fat_cad_individual.co_dim_tempo`, `AGE()/EXTRACT` de idade,
-   o `EXISTS` de `tb_cidadao_bolsa_familia` (tp_documento CPF/CNS).
-4. Comparar V1/V2/escore final com o SIAPS oficial e calibrar as `[APROX-1..4]`.
+## ✅ CHECKLIST DE VERIFICAÇÃO — EXECUTADO em 2026-07-26 (Windows/produção)
+Rodado contra o banco e-SUS real (PostgreSQL 9.6.13 em `esus@localhost:5433`,
+psycopg3). Município da instalação: **IPIXUNA/AM (IBGE 1301803)**, pop IBGE 31.172.
+1. ✅ API sobe sem erro (`uvicorn app.api.main:app` → "Application startup complete").
+2. ✅ **25/25 indicadores** rodam contra o banco sem erro (ISF + C/B/M + V1/V2/V3).
+   Conceitos conferem com as réguas especiais: C1 18,37→Suficiente; B1 1,78→Ótimo
+   (escala baixa); B3 18,65 invertido→Regular; M1 4,54 média→Ótimo; M2 86,94→Ótimo.
+3. ✅ **SQL do Vínculo testado**: todas as tabelas/colunas do star-schema conferem
+   (script de verificação bateu 7/7 tabelas). V1/V2/V3 e `calcular_cvat` executam
+   e dão valores internamente consistentes (V1 num 11.620 ≈ 0,75 × 15.494 do V3).
+   Para 2025 Q3: Cadastro 0,75 + Acompanhamento 3,50 = **escore 4,25 → Regular**.
+
+### 🐛 2 bugs REAIS encontrados e corrigidos nesta verificação
+- **`cvat_config` não tinha `CONCEITO_LABEL`/`CONCEITO_VALOR`** → `vinculo._resultado`
+  quebrava com `AttributeError` (V1/V2/`calcular_cvat` 100% inoperantes). Corrigido:
+  `cvat_config` reexporta os dois mapas de `faixas.py` (fonte única de verdade).
+- **`vinculo._pop_parametro()` lia só `settings.populacao`** (=0 neste banco, pois a
+  auto-descoberta de `config.py` procura `tb_municipio`, que **não existe** aqui — só
+  `tb_dim_municipio`). Resultado: CVAT zerava silenciosamente. Corrigido: agora lê
+  `config_store["municipio.populacao"]` (onde o admin grava via PUT /config) com
+  fallback para `settings`. População de Ipixuna gravada no config_store para o teste.
+
+### 🔌 Agregado VIGENTE ligado na API + front (era pendência — feito)
+- `listar_por_componente` agora devolve `vigente`: para Qualidade/Bucal/eMulti a
+  **nota 0–10** (`faixas.nota_componente` + `classificar_componente`); para Vínculo
+  o **escore CVAT** (`calcular_cvat`). O `isf_final` legado (média Previne) continua
+  no payload para comparação. Verificado in-process: Qualidade 5,0→Bom, Bucal 5,5→Bom,
+  eMulti 10,0→Ótimo, Vínculo 4,25→Regular. `nota_componente` agora aceita dicts.
+  Guard: com escopo de equipe (sem conceito no caminho filtrado) retorna `erro` e o
+  card se oculta em vez de mostrar 0,00/Regular.
+- Front: `api.ts` ganhou tipo `AgregadoVigente`; `ComponentePage.tsx` mostra um card
+  headline com a nota/escore vigente + banda de conceito. Type-check limpo.
+
+### Ainda por fazer
+4. Comparar V1/V2/escore final com o SIAPS oficial e calibrar as `[APROX-1..4]`
+   (só possível com um quadrimestre já publicado no SIAPS para Ipixuna).
+   ⚠️ **Atenção ao dado**: há ~130k `tb_fat_cad_individual` para município de ~31k hab
+   (base de demonstração/histórica?) — validar se o denominador/população faz sentido
+   antes de confiar nos índices absolutos.
 
 ## Pendências (depois da verificação)
 - API: `isf_final` usa a fórmula Previne para todos os componentes. Para os

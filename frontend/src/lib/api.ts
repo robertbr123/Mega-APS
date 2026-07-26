@@ -127,6 +127,20 @@ export type Componente = {
   modelo?: "LEGADO" | "VIGENTE";
 };
 
+// Agregado do componente no modelo vigente (SIAPS).
+//  - QUALIDADE/SAUDE_BUCAL/EMULTI: nota 0–10 (Σ conceito·peso / Σ peso).
+//  - VINCULO: escore CVAT 0–10 (Cadastro + Acompanhamento).
+export type AgregadoVigente = {
+  tipo: "QUALIDADE" | "CVAT";
+  conceito?: "" | "OTIMO" | "BOM" | "SUFICIENTE" | "REGULAR";
+  conceito_label?: string;
+  nota?: number;                    // tipo QUALIDADE
+  escore?: number;                  // tipo CVAT
+  escore_cadastro?: number;         // tipo CVAT
+  escore_acompanhamento?: number;   // tipo CVAT
+  erro?: string;
+};
+
 export type DetalheLinha = Record<string, any> & {
   no_cidadao?: string;
   nu_cns?: string;
@@ -186,7 +200,7 @@ export const api = {
   componentes: () => getJSON<Record<string, Componente>>("/componentes"),
 
   listarComponente: (componente: string, ano: number, q: number) =>
-    getJSON<{ componente: string; nome: string; ano: number; quadrimestre: number; indicadores: Indicador[]; isf_final?: number; qt_indicadores?: number }>(
+    getJSON<{ componente: string; nome: string; modelo?: "LEGADO" | "VIGENTE"; ano: number; quadrimestre: number; indicadores: Indicador[]; isf_final?: number; qt_indicadores?: number; vigente?: AgregadoVigente }>(
       `/indicadores/${componente}/${ano}/${q}`,
     ),
   obterIndicador: (codigo: string, ano: number, q: number) =>
