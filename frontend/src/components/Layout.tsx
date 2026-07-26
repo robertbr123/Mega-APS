@@ -12,6 +12,7 @@ import { usePeriodo } from "@/contexts/PeriodoContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
 import { useEffect, useState } from "react";
+import NovidadesSiaps from "@/components/NovidadesSiaps";
 import LicencaBanner from "./LicencaBanner";
 import LicencaBadge from "./LicencaBadge";
 
@@ -166,6 +167,7 @@ export default function Layout() {
           <Outlet />
         </main>
       </div>
+      <NovidadesSiaps />
     </div>
   );
 }
