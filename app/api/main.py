@@ -508,6 +508,15 @@ def listar_por_componente(
     info = COMPONENTES.get(comp)
     if not info:
         raise HTTPException(status_code=404, detail=f"Componente {componente} n├úo existe")
+    scope = user_scope(user)
+    # Cache (memória 5min → disco 24h) SÓ para usuários sem escopo: o resultado é
+    # idêntico para todos e o bloco Qualidade custa ~30s a frio (7 SQLs pesados),
+    # o que deixava a página "Calculando indicadores..." travada em cada abertura.
+    cache_key = f"complist:{comp}:{ano}:{quadrimestre}"
+    if not scope:
+        cached = _complist_cached_get(cache_key)
+        if cached is not None:
+            return cached
     resultados = []
     for codigo in info["codigos"]:
         try:
@@ -523,11 +532,14 @@ def listar_por_componente(
                 "ano": ano, "quadrimestre": quadrimestre,
                 "indicadores": resultados,
                 "isf_final": final, "qt_indicadores": len(notas),
-                "escopo": user_scope(user)}
+                "escopo": scope}
     # Modelo vigente (SIAPS): nota/escore próprios do componente, além do
     # isf_final legado (média Previne, mantido para comparação/compatibilidade).
     if info["modelo"] == "VIGENTE":
         resposta["vigente"] = _agregado_vigente(comp, resultados, ano, quadrimestre)
+    # Só cacheia respostas completas (sem erro por indicador) e sem escopo.
+    if not scope and not any("erro" in r for r in resultados):
+        _complist_cached_set(cache_key, resposta)
     return resposta
 
 
@@ -603,6 +615,25 @@ def _detalhe_cached(codigo: str, ano: int, q: int) -> list[dict]:
     _cd.set_(key, linhas)
     _CACHE[key] = (now, linhas)
     return linhas
+
+
+def _complist_cached_get(key: str):
+    """Lê o resumo de um componente do cache: memória (5 min) → disco (24 h)."""
+    now = time()
+    hit = _CACHE.get(key)
+    if hit and now - hit[0] < _CACHE_TTL_MEM:
+        return hit[1]
+    cached = _cd.get(key)
+    if cached is not None:
+        _CACHE[key] = (now, cached)
+        return cached
+    return None
+
+
+def _complist_cached_set(key: str, valor: dict) -> None:
+    """Grava o resumo do componente nas duas camadas (mesma política do detalhe)."""
+    _cd.set_(key, valor)
+    _CACHE[key] = (time(), valor)
 
 
 def _indicador_com_escopo(codigo: str, ano: int, q: int, user: dict) -> dict:

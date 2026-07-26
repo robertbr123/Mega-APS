@@ -85,6 +85,29 @@ def _calcular_periodo(ano: int, quadrimestre: int, forcar: bool = False) -> dict
             erros.append(f"isf_lista: {e}")
             log.warning("warmup isf_lista falhou: %s", e)
 
+    # 3) Resumo por componente — popula o cache 'complist:' que as páginas de
+    #    componente usam (Qualidade custa ~30s a frio; assim ninguém espera).
+    try:
+        from app.indicadores.registry import COMPONENTES
+        from app.api import main as _apimain
+        for comp in COMPONENTES:
+            ckey = f"complist:{comp}:{ano}:{quadrimestre}"
+            if forcar:  # recálculo noturno: descarta o cache velho antes de refazer
+                cd.invalidar(ckey)
+                _apimain._CACHE.pop(ckey, None)
+            elif cd.get(ckey) is not None:
+                pulados.append(f"comp:{comp}")
+                continue
+            try:
+                _apimain.listar_por_componente(comp, ano, quadrimestre, user={})
+                calculados.append(f"comp:{comp}")
+            except Exception as e:
+                erros.append(f"comp:{comp}: {e}")
+                log.warning("warmup comp %s falhou: %s", comp, e)
+    except Exception as e:
+        erros.append(f"componentes: {e}")
+        log.warning("warmup componentes falhou: %s", e)
+
     ms = int((_time() - t0) * 1000)
     log.info(
         "warmup %d/Q%d: %d calculados, %d pulados, %d erros, %dms",
