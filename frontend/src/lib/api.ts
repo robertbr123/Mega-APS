@@ -138,6 +138,7 @@ export type AgregadoVigente = {
   escore?: number;                  // tipo CVAT
   escore_cadastro?: number;         // tipo CVAT
   escore_acompanhamento?: number;   // tipo CVAT
+  ambito?: "municipio";             // CVAT é sempre calculado por município
   erro?: string;
 };
 

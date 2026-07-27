@@ -175,6 +175,11 @@ export default function ComponentePage() {
                     {conceitoLabel(vig.conceito)}
                   </span>
                 )}
+                {vig.ambito === "municipio" && (
+                  <span className="inline-flex items-center rounded-full border border-slate-200 bg-white/60 px-2 py-0.5 text-[11px] font-medium text-slate-500">
+                    âmbito município
+                  </span>
+                )}
               </div>
               <div className="text-xs opacity-70 mt-1">
                 {vig.tipo === "CVAT"

@@ -30,7 +30,9 @@ de cada ficha traz a régua de corte do indicador).
     Os pesos seguem o NOME do indicador — já corrigido em `faixas.py`.
 - Bandas finais: Qualidade `>7,5/5–7,5/2,6–4,9/≤2,5`; Vínculo `>8,5/7–8,5/5–6,9/<5`.
 - Motor validado: reproduz os 3 exemplos da NT → notas **8,5 / 7,75 / 9,0**.
-- Réguas especiais: **C1** janela 50–70; **B3** janela invertida (≥3 e <10 = Ótimo);
+- Réguas especiais: **C1** cobertura crescente (≥70 = Ótimo, alinhado à meta — a
+  "janela 50–70" anterior estava errada: penalizava 100% de acesso);
+  **B3** janela invertida (≥3 e <10 = Ótimo);
   **B5** janela com bordas mistas; **M1** é **média** (não %); M2/B1/B4/B6 % escala baixa.
 
 ## Arquivos entregues (lógica testada; SQL ainda NÃO rodado em banco)
@@ -56,7 +58,8 @@ Rodado contra o banco e-SUS real (PostgreSQL 9.6.13 em `esus@localhost:5433`,
 psycopg3). Município da instalação: **IPIXUNA/AM (IBGE 1301803)**, pop IBGE 31.172.
 1. ✅ API sobe sem erro (`uvicorn app.api.main:app` → "Application startup complete").
 2. ✅ **25/25 indicadores** rodam contra o banco sem erro (ISF + C/B/M + V1/V2/V3).
-   Conceitos conferem com as réguas especiais: C1 18,37→Suficiente; B1 1,78→Ótimo
+   Conceitos conferem com as réguas especiais: C1 100→Ótimo (cobertura crescente);
+   B1 1,78→Ótimo
    (escala baixa); B3 18,65 invertido→Regular; M1 4,54 média→Ótimo; M2 86,94→Ótimo.
 3. ✅ **SQL do Vínculo testado**: todas as tabelas/colunas do star-schema conferem
    (script de verificação bateu 7/7 tabelas). V1/V2/V3 e `calcular_cvat` executam

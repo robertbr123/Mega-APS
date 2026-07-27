@@ -69,8 +69,9 @@ BANDAS_COMPONENTE: dict[str, list[tuple[float, str]]] = {
 #        fichas técnicas / notas metodológicas de cada indicador. Ver README abaixo.
 FAIXAS: dict[str, dict] = {
     # ---- Bloco C — eSF/eAP (Quadro 2, total peso = 10) ----
-    # C1 Mais Acesso — JANELA (>50 e ≤70 = Ótimo; >70 volta a Regular). Ficha C1 item 30.
-    "C1": {"peso": 1, "cortes": {"OTIMO": (50, 70), "BOM": (30, 50), "SUFICIENTE": (10, 30)}},
+    # C1 Mais Acesso — cobertura % (nº com atendimento ÷ cadastrados). Quanto MAIOR,
+    # melhor; alinhado à meta 70% (≥70 = Ótimo). Borda inferior do Ótimo inclusiva.
+    "C1": {"peso": 1, "cortes": {"OTIMO": (70, None, True, True), "BOM": (50, 70), "SUFICIENTE": (30, 50)}},
     # C2 pontuação 0-100 (boas práticas). Ficha C2 item 30.
     "C2": {"peso": 2, "cortes": {"OTIMO": (75, None), "BOM": (50, 75), "SUFICIENTE": (25, 50)}},
     # C3 pontuação 0-100 (boas práticas). Ficha C3 item 30.

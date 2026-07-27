@@ -20,14 +20,14 @@ const COMPONENTES = [
 const CONCEITOS = ["OTIMO", "BOM", "SUFICIENTE", "REGULAR"] as const;
 
 // Headline de cada componente: nota/escore vigente (SIAPS) ou isf_final (legado).
-function headline(compId: string, data: any): { valor?: number; conceito?: string; rotulo: string; legado: boolean } {
+function headline(compId: string, data: any): { valor?: number; conceito?: string; rotulo: string; legado: boolean; ambito?: string } {
   if (compId === "ISF") {
     return { valor: data?.isf_final, rotulo: "Nota Previne", legado: true };
   }
   const v: AgregadoVigente | undefined = data?.vigente;
   if (v && !v.erro) {
     const valor = v.tipo === "CVAT" ? v.escore : v.nota;
-    return { valor, conceito: v.conceito, rotulo: v.tipo === "CVAT" ? "Escore CVAT" : "Nota", legado: false };
+    return { valor, conceito: v.conceito, rotulo: v.tipo === "CVAT" ? "Escore CVAT" : "Nota", legado: false, ambito: v.ambito };
   }
   return { rotulo: "Nota", legado: false };
 }
@@ -59,6 +59,15 @@ export default function Dashboard() {
   const comConceito = todos.filter(x => x.ind.conceito);
   const usaConceito = comConceito.length > 0;
   const contConceito = (c: string) => comConceito.filter(x => x.ind.conceito === c).length;
+
+  // Nota média dos componentes vigentes (Qualidade/Bucal/eMulti/Vínculo).
+  const notasVig: number[] = [];
+  qs.forEach((q, i) => {
+    if (COMPONENTES[i].id === "ISF") return;
+    const h = headline(COMPONENTES[i].id, q.data);
+    if (typeof h.valor === "number") notasVig.push(h.valor);
+  });
+  const notaMedia = notasVig.length ? notasVig.reduce((s, n) => s + n, 0) / notasVig.length : undefined;
 
   // Fallback binário (usado quando não há conceito — ex.: usuário com escopo de equipe).
   const atingidos = todos.filter(x => x.ind.atingiu_meta).length;
@@ -92,32 +101,40 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* Distribuição por conceito (modelo vigente) ou fallback binário (escopo) */}
+      {/* Panorama vigente: nota média + distribuição por conceito (fallback binário no escopo) */}
       {usaConceito ? (
-        <Card>
-          <CardHeader
-            title="Distribuição por conceito"
-            subtitle={`${comConceito.length} indicadores do modelo vigente`}
-            right={<Award className="h-5 w-5 text-brand-500" />}
-          />
-          <CardBody>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {CONCEITOS.map(c => {
-                const n = contConceito(c);
-                const pct = comConceito.length ? Math.round(100 * n / comConceito.length) : 0;
-                return (
-                  <div key={c} className={cn("rounded-lg border px-3 py-2.5", conceitoClasses(c))}>
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="text-3xl font-bold leading-none">{n}</span>
-                      <span className="text-xs opacity-70">{pct}%</span>
-                    </div>
-                    <div className="text-xs font-medium mt-1">{conceitoLabel(c)}</div>
-                  </div>
-                );
-              })}
-            </div>
-          </CardBody>
-        </Card>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          {/* Nota média dos componentes vigentes */}
+          <Card>
+            <CardHeader title="Nota média · vigente" right={<Award className="h-5 w-5 text-brand-500" />} />
+            <CardBody>
+              <div className="flex items-baseline gap-2">
+                <span className="text-4xl font-bold tabular-nums text-slate-800">
+                  {typeof notaMedia === "number" ? notaMedia.toFixed(1) : "—"}
+                </span>
+                <span className="text-slate-400 text-lg">/ 10</span>
+              </div>
+              <div className="text-xs text-slate-500 mt-1">
+                média de {notasVig.length} componente{notasVig.length !== 1 ? "s" : ""} (Qualidade, Bucal, eMulti, Vínculo)
+              </div>
+            </CardBody>
+          </Card>
+
+          {/* Distribuição por conceito: barra empilhada + legenda rotulada */}
+          <Card className="lg:col-span-2">
+            <CardHeader
+              title="Distribuição por conceito"
+              subtitle={`${comConceito.length} indicadores do modelo vigente`}
+              right={<Award className="h-5 w-5 text-brand-500" />}
+            />
+            <CardBody>
+              <ConceitoBar
+                itens={CONCEITOS.map(c => ({ conceito: c, n: contConceito(c) }))}
+                total={comConceito.length}
+              />
+            </CardBody>
+          </Card>
+        </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <Card>
@@ -154,13 +171,18 @@ export default function Dashboard() {
                       <div className="font-semibold text-slate-800 truncate">{c.nome}</div>
                       <ChevronRight className="h-4 w-4 text-slate-300 shrink-0" />
                     </div>
-                    <div className="flex items-center gap-2 mt-0.5">
+                    <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                       <span className={cn(
                         "inline-flex items-center rounded-full border px-1.5 py-0.5 text-[10px] font-medium",
                         h.legado ? "border-amber-200 bg-amber-50 text-amber-700" : "border-brand-200 bg-brand-50 text-brand-700",
                       )}>
                         {h.legado ? "Legado" : "Vigente"}
                       </span>
+                      {h.ambito === "municipio" && (
+                        <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                          município
+                        </span>
+                      )}
                       <span className="text-xs text-slate-500">{inds.length} indicadores</span>
                     </div>
 
@@ -231,6 +253,41 @@ export default function Dashboard() {
           </table>
         </CardBody>
       </Card>
+    </div>
+  );
+}
+
+// Barra de distribuição por conceito: status palette (Ótimo→Regular), segmentos com
+// 2px de respiro entre si, pontas arredondadas e legenda rotulada (identidade nunca só por cor).
+function ConceitoBar({ itens, total }: { itens: { conceito: string; n: number }[]; total: number }) {
+  const comValor = itens.filter(i => i.n > 0);
+  return (
+    <div>
+      <div className="flex h-3.5 w-full gap-[2px] overflow-hidden rounded-full">
+        {total === 0
+          ? <div className="flex-1 rounded-full bg-slate-100" />
+          : comValor.map(i => (
+              <div
+                key={i.conceito}
+                className="h-full rounded-[3px]"
+                style={{ backgroundColor: conceitoCor(i.conceito), flexGrow: i.n, flexBasis: 0, minWidth: 6 }}
+                title={`${conceitoLabel(i.conceito)}: ${i.n}`}
+              />
+            ))}
+      </div>
+      <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
+        {itens.map(i => {
+          const pct = total ? Math.round((100 * i.n) / total) : 0;
+          return (
+            <div key={i.conceito} className="flex items-center gap-2">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: conceitoCor(i.conceito) }} />
+              <span className="text-sm font-semibold tabular-nums text-slate-800">{i.n}</span>
+              <span className="text-xs text-slate-500 truncate">{conceitoLabel(i.conceito)}</span>
+              <span className="ml-auto text-[11px] text-slate-400 tabular-nums">{pct}%</span>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

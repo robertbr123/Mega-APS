@@ -557,6 +557,11 @@ def _agregado_vigente(comp: str, resultados: list[dict], ano: int, q: int) -> di
             cvat = calcular_cvat(ano, q)
             return {
                 "tipo": "CVAT",
+                # O CVAT é sempre calculado a nível de MUNICÍPIO (a Nota Metodológica
+                # não permite recortar por equipe no star-schema). Marcamos o âmbito
+                # para o front deixar claro — sobretudo ao usuário com escopo de equipe,
+                # que não deve confundir este número com o da sua equipe.
+                "ambito": "municipio",
                 "escore": cvat["escore_final"],
                 "conceito": cvat["conceito"],
                 "conceito_label": cvat["conceito_label"],
@@ -665,8 +670,23 @@ def _indicador_com_escopo(codigo: str, ano: int, q: int, user: dict) -> dict:
     numer = sum(1 for l in linhas if l.get("atingiu"))
     inst = cls(ano, q)
     meta = inst.meta
-    valor = round(100 * numer / denom, 2) if denom else 0.0
+    from app.indicadores.faixas import escala_indicador, classificar_indicador, CONCEITO_LABEL
+    # Escala do valor igual à visão global (base.py): média (ex.: M1) ou percentual.
+    if not denom:
+        valor = 0.0
+    elif escala_indicador(inst.codigo) == "media":
+        valor = round(numer / denom, 2)
+    else:
+        valor = round(100 * numer / denom, 2)
     atingiu = valor <= meta if inst.invertido else valor >= meta
+    # Modelo vigente (SIAPS): classifica o valor DA EQUIPE no conceito, para o
+    # enfermeiro/médico ver o mesmo modelo do gestor, restrito ao seu vínculo.
+    modelo = "LEGADO" if inst.componente == "ISF" else "VIGENTE"
+    conceito = conceito_label = ""
+    conceito_valor = 0.0
+    if modelo == "VIGENTE":
+        conceito, conceito_valor = classificar_indicador(inst.codigo, valor, inst.invertido)
+        conceito_label = CONCEITO_LABEL.get(conceito, "")
     return {
         "codigo": inst.codigo, "nome": inst.nome,
         "ano": ano, "quadrimestre": q,
@@ -675,6 +695,9 @@ def _indicador_com_escopo(codigo: str, ano: int, q: int, user: dict) -> dict:
         "numerador": numer, "denominador": denom,
         "valor": valor, "meta": meta,
         "atingiu_meta": atingiu,
+        "modelo": modelo,
+        "conceito": conceito, "conceito_label": conceito_label,
+        "conceito_valor": conceito_valor,
         "nota_tecnica": inst.nota_tecnica,
         "detalhes": [],
         "calculado_em": date.today().isoformat(),
